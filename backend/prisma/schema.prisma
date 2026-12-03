@@ -1,0 +1,1174 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum Language {
+  ENGLISH
+  AFAN_OROMO
+  AMHARIC
+}
+
+enum Religion {
+  MUSLIM
+  CHRISTIAN
+}
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+enum AccountStatus {
+  ACTIVE
+  PENDING_VERIFICATION
+  SUSPENDED
+  DEACTIVATED
+  DELETED
+}
+
+enum ChangeRequestType {
+  RELIGION
+  GENDER
+  DATE_OF_BIRTH
+  TELEGRAM_ACCOUNT
+}
+
+enum ChangeRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum AdminRoleCode {
+  SUPER_ADMIN
+  QUESTION_ADMIN
+  SCORING_ADMIN
+  MODERATOR
+  PAYMENT_ADMIN
+}
+
+enum ReligionCombinationCode {
+  MUSLIM_MUSLIM
+  CHRISTIAN_CHRISTIAN
+  MUSLIM_CHRISTIAN
+}
+
+enum QuestionStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  ARCHIVED
+}
+
+enum AssessmentStatus {
+  DRAFT
+  WAITING
+  ACTIVE
+  COMPLETED
+  CANCELLED
+  EXPIRED
+}
+
+enum ParticipantRole {
+  CREATOR
+  INVITED
+}
+
+enum ParticipantStatus {
+  PENDING
+  ACCEPTED
+  IN_PROGRESS
+  COMPLETED
+  DECLINED
+  CANCELLED
+}
+
+enum AssessmentQuestionSource {
+  STANDARD
+  CUSTOM
+}
+
+enum AnswerVisibilityMode {
+  HIDDEN
+  VISIBLE_TO_PARTNER
+}
+
+enum InvitationType {
+  TELEGRAM_USERNAME
+  SHAREABLE_LINK
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  REVOKED
+  EXPIRED
+}
+
+enum CustomQuestionModerationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum AllowanceType {
+  WELCOME
+  MONTHLY_FREE
+  PAID_PACKAGE
+  ADMIN_ADJUSTMENT
+}
+
+enum AllowanceTransactionType {
+  GRANT
+  MONTHLY_RENEWAL
+  DEDUCTION
+  REFUND
+  EXPIRY
+  ADMIN_ADJUSTMENT
+}
+
+enum UserPackageStatus {
+  PENDING_ACTIVATION
+  ACTIVE
+  EXHAUSTED
+  EXPIRED
+  CANCELLED
+}
+
+enum Currency {
+  ETB
+}
+
+enum PaymentMethodType {
+  BANK_TRANSFER
+  MOBILE_MONEY
+}
+
+enum PurchaseStatus {
+  PENDING_PAYMENT
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  CANCELLED
+  EXPIRED
+}
+
+enum PaymentSubmissionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ReportCategory {
+  INAPPROPRIATE_BEHAVIOR
+  SUSPICIOUS_ACCOUNT
+  MISUSE
+  INAPPROPRIATE_CUSTOM_QUESTION
+  PRIVACY_VIOLATION
+  OTHER
+}
+
+enum ReportStatus {
+  PENDING
+  REVIEWING
+  RESOLVED
+  REJECTED
+}
+
+enum ModerationActionType {
+  WARNING
+  SUSPEND_USER
+  UNSUSPEND_USER
+  APPROVE_CUSTOM_QUESTION
+  REJECT_CUSTOM_QUESTION
+  RESOLVE_REPORT
+  REJECT_REPORT
+  INTERNAL_NOTE
+  OTHER
+}
+
+enum QuestionModerationDecision {
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+enum AnonymousReportRequestStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+  CANCELLED
+}
+
+enum SystemSettingKey {
+  AVAILABLE_QUESTION_QUANTITIES
+  RELIGION_QUESTION_PROPORTIONS
+  INVITATION_EXPIRY
+  ASSESSMENT_COMPLETION_TIMEOUT
+  MAX_CUSTOM_QUESTIONS
+  AVERAGE_ANSWERING_TIME
+  REMINDER_SCHEDULES
+  SUPPORTED_LANGUAGES
+  CUSTOM_QUESTION_DEFAULT_WEIGHT
+  ANONYMOUS_REPORT_CONFIG
+  PACKAGE_AND_ALLOWANCE_CONFIG
+}
+
+// ============================================================================
+// 2. USER MANAGEMENT
+// ============================================================================
+
+model User {
+  id                String        @id @default(uuid()) @db.Uuid
+  telegramId        BigInt        @unique
+  telegramUsername  String?
+  displayName       String
+  preferredLanguage Language      @default(ENGLISH)
+  religion          Religion
+  gender            Gender
+  dateOfBirth       DateTime      @db.Date
+  accountStatus     AccountStatus @default(ACTIVE)
+  deletedAt         DateTime?     @db.Timestamptz(6)
+  anonymizedAt      DateTime?     @db.Timestamptz(6)
+  createdAt         DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime      @updatedAt @db.Timestamptz(6)
+
+  accountChangeRequests UserAccountChangeRequest[]
+  blocksInitiated       UserBlock[]                @relation("BlockerUser")
+  blocksReceived        UserBlock[]                @relation("BlockedUser")
+
+  assessmentsCreated       Assessment[]            @relation("AssessmentCreator")
+  assessmentsCancelled     Assessment[]            @relation("AssessmentCanceller")
+  assessmentParticipations AssessmentParticipant[]
+
+  invitationsCreated  Invitation[] @relation("InvitationCreator")
+  invitationsTargeted Invitation[] @relation("InvitationTargetUser")
+  invitationsAccepted Invitation[] @relation("InvitationAcceptedBy")
+
+  customQuestionsCreated CustomQuestion[]
+  savedTemplates         SavedTemplate[]
+
+  userPackages          UserPackage[]
+  allowanceBuckets      AllowanceBucket[]
+  allowanceTransactions AllowanceTransaction[]
+  purchases             Purchase[]
+  paymentSubmissions    PaymentSubmission[]
+
+  reportsSubmitted          UserReport[]       @relation("ReporterUser")
+  reportsReceived           UserReport[]       @relation("ReportedUser")
+  moderationActionsTargeted ModerationAction[]
+
+  @@index([telegramUsername])
+  @@index([accountStatus])
+  @@index([religion, gender])
+}
+
+model UserAccountChangeRequest {
+  id                        String              @id @default(uuid()) @db.Uuid
+  userId                    String              @db.Uuid
+  requestType               ChangeRequestType
+  status                    ChangeRequestStatus @default(PENDING)
+  previousSnapshot          Json?
+  requestedReligion         Religion?
+  requestedGender           Gender?
+  requestedDateOfBirth      DateTime?           @db.Date
+  requestedTelegramId       BigInt?
+  requestedTelegramUsername String?
+  reason                    String?
+  reviewNote                String?
+  reviewedByAdminId         String?             @db.Uuid
+  reviewedAt                DateTime?           @db.Timestamptz(6)
+  createdAt                 DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt                 DateTime            @updatedAt @db.Timestamptz(6)
+
+  user            User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  reviewedByAdmin AdminUser? @relation(fields: [reviewedByAdminId], references: [id], onDelete: Restrict)
+
+  @@index([userId, status])
+  @@index([status, requestType])
+  @@index([reviewedByAdminId])
+}
+
+model UserBlock {
+  id          String    @id @default(uuid()) @db.Uuid
+  blockerId   String    @db.Uuid
+  blockedId   String    @db.Uuid
+  isActive    Boolean   @default(true)
+  reason      String?
+  blockedAt   DateTime  @default(now()) @db.Timestamptz(6)
+  unblockedAt DateTime? @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(6)
+
+  blocker User @relation("BlockerUser", fields: [blockerId], references: [id], onDelete: Restrict)
+  blocked User @relation("BlockedUser", fields: [blockedId], references: [id], onDelete: Restrict)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockerId, isActive])
+  @@index([blockedId, isActive])
+}
+
+// ============================================================================
+// 3. ADMINISTRATOR MANAGEMENT
+// ============================================================================
+
+model AdminUser {
+  id             String   @id @default(uuid()) @db.Uuid
+  supabaseAuthId String   @unique @db.Uuid
+  email          String?  @unique
+  displayName    String
+  roleId         String   @db.Uuid
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
+
+  role AdminRole @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  auditLogs                  AdminAuditLog[]
+  reviewedChangeRequests     UserAccountChangeRequest[]
+  createdQuestions           Question[]
+  allowanceAdjustments       AllowanceTransaction[]
+  approvedPurchases          Purchase[]
+  reviewedPaymentSubmissions PaymentSubmission[]
+  assignedReports            UserReport[]
+  moderationActions          ModerationAction[]
+  createdProhibitedTerms     ProhibitedTerm[]
+  questionModerations        QuestionModerationRecord[]
+  approvedChannels           ApprovedTelegramChannel[]
+  updatedSettings            SystemSetting[]
+
+  @@index([roleId])
+  @@index([isActive])
+}
+
+model AdminRole {
+  id          String        @id @default(uuid()) @db.Uuid
+  code        AdminRoleCode @unique
+  name        String
+  description String?
+  createdAt   DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime      @updatedAt @db.Timestamptz(6)
+
+  admins          AdminUser[]
+  rolePermissions AdminRolePermission[]
+}
+
+model AdminPermission {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  description String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  rolePermissions AdminRolePermission[]
+}
+
+model AdminRolePermission {
+  roleId       String   @db.Uuid
+  permissionId String   @db.Uuid
+  assignedAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  role       AdminRole       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission AdminPermission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model AdminAuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  adminUserId String   @db.Uuid
+  action      String
+  entityType  String
+  entityId    String?
+  metadata    Json?
+  ipAddress   String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  adminUser AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Restrict)
+
+  @@index([adminUserId, createdAt])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+// ============================================================================
+// 4. QUESTION MANAGEMENT
+// ============================================================================
+
+model ReligionCombination {
+  id                 String                  @id @default(uuid()) @db.Uuid
+  code               ReligionCombinationCode @unique
+  religionA          Religion
+  religionB          Religion
+  questionProportion Decimal                 @default(100.00) @db.Decimal(5, 2)
+  isActive           Boolean                 @default(true)
+  createdAt          DateTime                @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime                @updatedAt @db.Timestamptz(6)
+
+  questionApplicabilities QuestionApplicability[]
+  compatibilityRules      CompatibilityScoringRule[]
+  assessments             Assessment[]
+}
+
+model Question {
+  id               String         @id @default(uuid()) @db.Uuid
+  code             String?        @unique
+  importanceWeight Decimal        @default(1.00) @db.Decimal(8, 2)
+  status           QuestionStatus @default(DRAFT)
+  isActive         Boolean        @default(true)
+  version          Int            @default(1)
+  createdByAdminId String?        @db.Uuid
+  createdAt        DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime       @updatedAt @db.Timestamptz(6)
+
+  createdByAdmin AdminUser? @relation(fields: [createdByAdminId], references: [id], onDelete: SetNull)
+
+  translations           QuestionTranslation[]
+  answerOptions          AnswerOption[]
+  applicabilities        QuestionApplicability[]
+  individualScoringRules IndividualScoringRule[]
+  compatibilityRules     CompatibilityScoringRule[]
+  assessmentQuestions    AssessmentQuestion[]
+  moderationRecords      QuestionModerationRecord[]
+
+  @@index([status, isActive])
+}
+
+model QuestionTranslation {
+  id         String   @id @default(uuid()) @db.Uuid
+  questionId String   @db.Uuid
+  language   Language
+  text       String
+  helpText   String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(6)
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId, language])
+  @@index([language])
+}
+
+model AnswerOption {
+  id           String   @id @default(uuid()) @db.Uuid
+  questionId   String   @db.Uuid
+  optionKey    String
+  displayOrder Int
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(6)
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  translations           AnswerOptionTranslation[]
+  individualScoringRules IndividualScoringRule[]
+  compatibilityRulesAsA  CompatibilityScoringRule[] @relation("CompatibilityOptionA")
+  compatibilityRulesAsB  CompatibilityScoringRule[] @relation("CompatibilityOptionB")
+  assessmentAnswers      AssessmentAnswer[]
+
+  @@unique([questionId, optionKey])
+  @@unique([questionId, displayOrder])
+  @@unique([questionId, id])
+  @@index([questionId, isActive])
+}
+
+model AnswerOptionTranslation {
+  id             String   @id @default(uuid()) @db.Uuid
+  answerOptionId String   @db.Uuid
+  language       Language
+  label          String
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
+
+  answerOption AnswerOption @relation(fields: [answerOptionId], references: [id], onDelete: Cascade)
+
+  @@unique([answerOptionId, language])
+}
+
+model QuestionApplicability {
+  id                    String   @id @default(uuid()) @db.Uuid
+  questionId            String   @db.Uuid
+  religionCombinationId String   @db.Uuid
+  isApplicable          Boolean  @default(true)
+  proportionWeight      Decimal? @db.Decimal(6, 2)
+  createdAt             DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime @updatedAt @db.Timestamptz(6)
+
+  question            Question            @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  religionCombination ReligionCombination @relation(fields: [religionCombinationId], references: [id], onDelete: Restrict)
+
+  @@unique([questionId, religionCombinationId])
+  @@index([religionCombinationId, isApplicable])
+}
+
+model IndividualScoringRule {
+  id             String   @id @default(uuid()) @db.Uuid
+  questionId     String   @db.Uuid
+  answerOptionId String   @db.Uuid
+  points         Decimal  @db.Decimal(8, 2)
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
+
+  question     Question     @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  answerOption AnswerOption @relation(fields: [questionId, answerOptionId], references: [questionId, id], onDelete: Cascade)
+
+  @@unique([questionId, answerOptionId])
+}
+
+model CompatibilityScoringRule {
+  id                    String   @id @default(uuid()) @db.Uuid
+  questionId            String   @db.Uuid
+  optionAId             String   @db.Uuid
+  optionBId             String   @db.Uuid
+  religionCombinationId String?  @db.Uuid
+  compatibilityPoints   Decimal  @db.Decimal(8, 2)
+  isExactMatch          Boolean  @default(false)
+  createdAt             DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime @updatedAt @db.Timestamptz(6)
+
+  question            Question             @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  optionA             AnswerOption         @relation("CompatibilityOptionA", fields: [questionId, optionAId], references: [questionId, id], onDelete: Cascade)
+  optionB             AnswerOption         @relation("CompatibilityOptionB", fields: [questionId, optionBId], references: [questionId, id], onDelete: Cascade)
+  religionCombination ReligionCombination? @relation(fields: [religionCombinationId], references: [id], onDelete: Restrict)
+
+  @@unique([questionId, optionAId, optionBId, religionCombinationId])
+  @@index([questionId, optionAId, optionBId])
+}
+
+// ============================================================================
+// 5. ASSESSMENT MANAGEMENT
+// ============================================================================
+
+model Assessment {
+  id                    String           @id @default(uuid()) @db.Uuid
+  creatorId             String           @db.Uuid
+  status                AssessmentStatus @default(DRAFT)
+  religionCombinationId String?          @db.Uuid
+  sourceTemplateId      String?          @db.Uuid
+  questionCount         Int
+  expiresAt             DateTime?        @db.Timestamptz(6)
+  acceptedAt            DateTime?        @db.Timestamptz(6)
+  startedAt             DateTime?        @db.Timestamptz(6)
+  completedAt           DateTime?        @db.Timestamptz(6)
+  cancelledAt           DateTime?        @db.Timestamptz(6)
+  cancelledByUserId     String?          @db.Uuid
+  cancellationReason    String?
+  deletedAt             DateTime?        @db.Timestamptz(6)
+  createdAt             DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime         @updatedAt @db.Timestamptz(6)
+
+  creator             User                 @relation("AssessmentCreator", fields: [creatorId], references: [id], onDelete: Restrict)
+  cancelledByUser     User?                @relation("AssessmentCanceller", fields: [cancelledByUserId], references: [id], onDelete: Restrict)
+  religionCombination ReligionCombination? @relation(fields: [religionCombinationId], references: [id], onDelete: Restrict)
+  sourceTemplate      SavedTemplate?       @relation(fields: [sourceTemplateId], references: [id], onDelete: SetNull)
+
+  participants            AssessmentParticipant[]
+  questions               AssessmentQuestion[]
+  answers                 AssessmentAnswer[]
+  result                  AssessmentResult?
+  visibilityPreferences   AnswerVisibilityPreference[]
+  invitations             Invitation[]
+  customQuestions         CustomQuestion[]
+  allowanceTransactions   AllowanceTransaction[]
+  reports                 UserReport[]
+  anonymousReportRequests AnonymousReportRequest[]
+  anonymousReportConsents AnonymousReportConsent[]
+
+  @@index([creatorId, status])
+  @@index([status, expiresAt])
+  @@index([createdAt])
+}
+
+model AssessmentParticipant {
+  id               String            @id @default(uuid()) @db.Uuid
+  assessmentId     String            @db.Uuid
+  userId           String            @db.Uuid
+  role             ParticipantRole
+  status           ParticipantStatus @default(PENDING)
+  languageSnapshot Language
+  religionSnapshot Religion
+  genderSnapshot   Gender
+  joinedAt         DateTime?         @db.Timestamptz(6)
+  completedAt      DateTime?         @db.Timestamptz(6)
+  createdAt        DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime          @updatedAt @db.Timestamptz(6)
+
+  assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  answers                 AssessmentAnswer[]
+  resultAsA               AssessmentResult[]          @relation("ResultParticipantA")
+  resultAsB               AssessmentResult[]          @relation("ResultParticipantB")
+  visibilityPreference    AnswerVisibilityPreference?
+  anonymousReportRequests AnonymousReportRequest[]
+  anonymousReportConsents AnonymousReportConsent[]
+
+  @@unique([assessmentId, userId])
+  @@unique([assessmentId, role])
+  @@unique([assessmentId, id])
+  @@index([userId, status])
+}
+
+model AssessmentQuestion {
+  id                           String                   @id @default(uuid()) @db.Uuid
+  assessmentId                 String                   @db.Uuid
+  sourceType                   AssessmentQuestionSource
+  standardQuestionId           String?                  @db.Uuid
+  customQuestionId             String?                  @db.Uuid
+  displayOrder                 Int
+  importanceWeightSnapshot     Decimal                  @db.Decimal(8, 2)
+  questionTranslationsSnapshot Json
+  answerOptionsSnapshot        Json
+  scoringRulesSnapshot         Json?
+  createdAt                    DateTime                 @default(now()) @db.Timestamptz(6)
+
+  assessment       Assessment      @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  standardQuestion Question?       @relation(fields: [standardQuestionId], references: [id], onDelete: Restrict)
+  customQuestion   CustomQuestion? @relation(fields: [assessmentId, customQuestionId], references: [assessmentId, id], onDelete: Restrict)
+
+  answers AssessmentAnswer[]
+
+  @@unique([assessmentId, displayOrder])
+  @@unique([assessmentId, standardQuestionId])
+  @@unique([assessmentId, customQuestionId])
+  @@unique([assessmentId, id])
+  @@index([assessmentId])
+}
+
+model AssessmentAnswer {
+  id                       String   @id @default(uuid()) @db.Uuid
+  assessmentId             String   @db.Uuid
+  participantId            String   @db.Uuid
+  assessmentQuestionId     String   @db.Uuid
+  selectedOptionKey        String
+  selectedStandardOptionId String?  @db.Uuid
+  selectedCustomOptionId   String?  @db.Uuid
+  selectedOptionSnapshot   Json
+  answeredAt               DateTime @default(now()) @db.Timestamptz(6)
+  createdAt                DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt                DateTime @updatedAt @db.Timestamptz(6)
+
+  assessment             Assessment            @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  participant            AssessmentParticipant @relation(fields: [assessmentId, participantId], references: [assessmentId, id], onDelete: Restrict)
+  assessmentQuestion     AssessmentQuestion    @relation(fields: [assessmentId, assessmentQuestionId], references: [assessmentId, id], onDelete: Restrict)
+  selectedStandardOption AnswerOption?         @relation(fields: [selectedStandardOptionId], references: [id], onDelete: Restrict)
+  selectedCustomOption   CustomAnswerOption?   @relation(fields: [selectedCustomOptionId], references: [id], onDelete: Restrict)
+
+  @@unique([participantId, assessmentQuestionId])
+  @@index([assessmentId, participantId])
+  @@index([assessmentQuestionId])
+}
+
+model AssessmentResult {
+  id                            String   @id @default(uuid()) @db.Uuid
+  assessmentId                  String   @unique @db.Uuid
+  participantAId                String   @db.Uuid
+  participantBId                String   @db.Uuid
+  participantAIndividualScore   Decimal  @db.Decimal(8, 2)
+  participantBIndividualScore   Decimal  @db.Decimal(8, 2)
+  pairwiseCompatibilityScore    Decimal  @db.Decimal(8, 2)
+  averageIndividualScore        Decimal  @db.Decimal(8, 2)
+  maxPossibleIndividualScore    Decimal? @db.Decimal(8, 2)
+  maxPossibleCompatibilityScore Decimal? @db.Decimal(8, 2)
+  scoringMetadata               Json?
+  calculatedAt                  DateTime @default(now()) @db.Timestamptz(6)
+  createdAt                     DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt                     DateTime @updatedAt @db.Timestamptz(6)
+
+  assessment   Assessment            @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  participantA AssessmentParticipant @relation("ResultParticipantA", fields: [assessmentId, participantAId], references: [assessmentId, id], onDelete: Restrict)
+  participantB AssessmentParticipant @relation("ResultParticipantB", fields: [assessmentId, participantBId], references: [assessmentId, id], onDelete: Restrict)
+
+  @@index([participantAId])
+  @@index([participantBId])
+}
+
+model AnswerVisibilityPreference {
+  id                      String               @id @default(uuid()) @db.Uuid
+  assessmentId            String               @db.Uuid
+  participantId           String               @unique @db.Uuid
+  shareAnswersWithPartner Boolean              @default(false)
+  visibilityMode          AnswerVisibilityMode @default(HIDDEN)
+  createdAt               DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt               DateTime             @updatedAt @db.Timestamptz(6)
+
+  assessment  Assessment            @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  participant AssessmentParticipant @relation(fields: [assessmentId, participantId], references: [assessmentId, id], onDelete: Restrict)
+
+  @@unique([assessmentId, participantId])
+}
+
+// ============================================================================
+// 6. INVITATIONS
+// ============================================================================
+
+model Invitation {
+  id                     String           @id @default(uuid()) @db.Uuid
+  assessmentId           String           @db.Uuid
+  creatorId              String           @db.Uuid
+  invitationType         InvitationType
+  status                 InvitationStatus @default(PENDING)
+  inviteToken            String           @unique
+  targetTelegramUsername String?
+  targetTelegramId       BigInt?
+  targetUserId           String?          @db.Uuid
+  acceptedByUserId       String?          @db.Uuid
+  acceptedByTelegramId   BigInt?
+  expiresAt              DateTime         @db.Timestamptz(6)
+  acceptedAt             DateTime?        @db.Timestamptz(6)
+  declinedAt             DateTime?        @db.Timestamptz(6)
+  revokedAt              DateTime?        @db.Timestamptz(6)
+  createdAt              DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt              DateTime         @updatedAt @db.Timestamptz(6)
+
+  assessment     Assessment @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  creator        User       @relation("InvitationCreator", fields: [creatorId], references: [id], onDelete: Restrict)
+  targetUser     User?      @relation("InvitationTargetUser", fields: [targetUserId], references: [id], onDelete: Restrict)
+  acceptedByUser User?      @relation("InvitationAcceptedBy", fields: [acceptedByUserId], references: [id], onDelete: Restrict)
+
+  allowanceTransactions AllowanceTransaction[]
+
+  @@index([assessmentId, status])
+  @@index([creatorId, status])
+  @@index([targetTelegramUsername])
+  @@index([targetUserId, status])
+  @@index([status, expiresAt])
+}
+
+// ============================================================================
+// 7. CUSTOM QUESTIONS AND TEMPLATES
+// ============================================================================
+
+model CustomQuestion {
+  id                    String                         @id @default(uuid()) @db.Uuid
+  assessmentId          String                         @db.Uuid
+  creatorId             String                         @db.Uuid
+  slotNumber            Int
+  sourceLanguage        Language?
+  questionText          String
+  defaultWeightSnapshot Decimal                        @db.Decimal(8, 2)
+  moderationStatus      CustomQuestionModerationStatus @default(APPROVED)
+  createdAt             DateTime                       @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime                       @updatedAt @db.Timestamptz(6)
+
+  assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  creator    User       @relation(fields: [creatorId], references: [id], onDelete: Restrict)
+
+  options             CustomAnswerOption[]
+  translations        CustomQuestionTranslation[]
+  assessmentQuestions AssessmentQuestion[]
+  reports             UserReport[]
+  moderationRecords   QuestionModerationRecord[]
+
+  @@unique([assessmentId, slotNumber])
+  @@unique([assessmentId, id])
+  @@index([creatorId])
+}
+
+model CustomAnswerOption {
+  id               String   @id @default(uuid()) @db.Uuid
+  customQuestionId String   @db.Uuid
+  displayOrder     Int
+  optionText       String
+  createdAt        DateTime @default(now()) @db.Timestamptz(6)
+
+  customQuestion CustomQuestion @relation(fields: [customQuestionId], references: [id], onDelete: Cascade)
+
+  assessmentAnswers AssessmentAnswer[]
+
+  @@unique([customQuestionId, displayOrder])
+}
+
+model CustomQuestionTranslation {
+  id               String   @id @default(uuid()) @db.Uuid
+  customQuestionId String   @db.Uuid
+  language         Language
+  text             String
+  createdAt        DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(6)
+
+  customQuestion CustomQuestion @relation(fields: [customQuestionId], references: [id], onDelete: Cascade)
+
+  @@unique([customQuestionId, language])
+}
+
+model SavedTemplate {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String   @db.Uuid
+  name      String
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+
+  customQuestions TemplateCustomQuestion[]
+  assessments     Assessment[]
+
+  @@index([ownerId, createdAt])
+}
+
+model TemplateCustomQuestion {
+  id              String    @id @default(uuid()) @db.Uuid
+  templateId      String    @db.Uuid
+  slotNumber      Int
+  sourceLanguage  Language?
+  questionText    String
+  optionsSnapshot Json
+  createdAt       DateTime  @default(now()) @db.Timestamptz(6)
+
+  template SavedTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@unique([templateId, slotNumber])
+}
+
+// ============================================================================
+// 8. ALLOWANCES AND PACKAGES
+// ============================================================================
+
+model Package {
+  id                String   @id @default(uuid()) @db.Uuid
+  code              String   @unique
+  name              String
+  description       String?
+  assessmentCredits Int
+  priceEtb          Decimal  @db.Decimal(12, 2)
+  validityDays      Int?
+  isActive          Boolean  @default(true)
+  displayOrder      Int      @default(0)
+  createdAt         DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(6)
+
+  userPackages UserPackage[]
+  purchases    Purchase[]
+
+  @@index([isActive, displayOrder])
+}
+
+model UserPackage {
+  id             String            @id @default(uuid()) @db.Uuid
+  userId         String            @db.Uuid
+  packageId      String            @db.Uuid
+  purchaseId     String            @unique @db.Uuid
+  initialCredits Int
+  status         UserPackageStatus @default(ACTIVE)
+  purchasedAt    DateTime          @default(now()) @db.Timestamptz(6)
+  activatedAt    DateTime?         @db.Timestamptz(6)
+  expiresAt      DateTime?         @db.Timestamptz(6)
+  createdAt      DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime          @updatedAt @db.Timestamptz(6)
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  package  Package  @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  purchase Purchase @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
+
+  allowanceBucket AllowanceBucket?
+
+  @@index([userId, status, expiresAt])
+}
+
+model AllowanceBucket {
+  id            String        @id @default(uuid()) @db.Uuid
+  userId        String        @db.Uuid
+  allowanceType AllowanceType
+  userPackageId String?       @unique @db.Uuid
+  periodStart   DateTime?     @db.Timestamptz(6)
+  periodEnd     DateTime?     @db.Timestamptz(6)
+  expiresAt     DateTime?     @db.Timestamptz(6)
+  initialAmount Int
+  isActive      Boolean       @default(true)
+  createdAt     DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @db.Timestamptz(6)
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  userPackage UserPackage? @relation(fields: [userPackageId], references: [id], onDelete: Restrict)
+
+  transactions AllowanceTransaction[]
+
+  @@index([userId, allowanceType, isActive])
+  @@index([userId, expiresAt])
+}
+
+model AllowanceTransaction {
+  id              String                   @id @default(uuid()) @db.Uuid
+  userId          String                   @db.Uuid
+  bucketId        String                   @db.Uuid
+  transactionType AllowanceTransactionType
+  delta           Int
+  assessmentId    String?                  @db.Uuid
+  invitationId    String?                  @db.Uuid
+  adminUserId     String?                  @db.Uuid
+  reason          String?
+  idempotencyKey  String?                  @unique
+  createdAt       DateTime                 @default(now()) @db.Timestamptz(6)
+
+  user       User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  bucket     AllowanceBucket @relation(fields: [bucketId], references: [id], onDelete: Restrict)
+  assessment Assessment?     @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  invitation Invitation?     @relation(fields: [invitationId], references: [id], onDelete: Restrict)
+  adminUser  AdminUser?      @relation(fields: [adminUserId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@index([bucketId, createdAt])
+  @@index([assessmentId])
+}
+
+// ============================================================================
+// 9. PAYMENTS
+// ============================================================================
+
+model PaymentMethod {
+  id            String            @id @default(uuid()) @db.Uuid
+  code          String            @unique
+  name          String
+  methodType    PaymentMethodType
+  accountName   String
+  accountNumber String
+  instructions  String?
+  isActive      Boolean           @default(true)
+  createdAt     DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime          @updatedAt @db.Timestamptz(6)
+
+  submissions PaymentSubmission[]
+
+  @@index([isActive, methodType])
+}
+
+model Purchase {
+  id                String         @id @default(uuid()) @db.Uuid
+  userId            String         @db.Uuid
+  packageId         String         @db.Uuid
+  purchaseReference String         @unique
+  amountEtb         Decimal        @db.Decimal(12, 2)
+  currency          Currency       @default(ETB)
+  status            PurchaseStatus @default(PENDING_PAYMENT)
+  approvedAt        DateTime?      @db.Timestamptz(6)
+  approvedByAdminId String?        @db.Uuid
+  createdAt         DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime       @updatedAt @db.Timestamptz(6)
+
+  user            User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  package         Package    @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  approvedByAdmin AdminUser? @relation(fields: [approvedByAdminId], references: [id], onDelete: Restrict)
+
+  submissions PaymentSubmission[]
+  userPackage UserPackage?
+
+  @@index([userId, status])
+  @@index([status, createdAt])
+}
+
+model PaymentSubmission {
+  id                    String                  @id @default(uuid()) @db.Uuid
+  purchaseId            String                  @db.Uuid
+  submittedByUserId     String                  @db.Uuid
+  paymentMethodId       String                  @db.Uuid
+  transactionId         String
+  amountPaidEtb         Decimal                 @db.Decimal(12, 2)
+  receiptFileUrl        String?
+  receiptTelegramFileId String?
+  status                PaymentSubmissionStatus @default(PENDING)
+  rejectionReason       String?
+  reviewedByAdminId     String?                 @db.Uuid
+  reviewedAt            DateTime?               @db.Timestamptz(6)
+  submittedAt           DateTime                @default(now()) @db.Timestamptz(6)
+  createdAt             DateTime                @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime                @updatedAt @db.Timestamptz(6)
+
+  purchase        Purchase      @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
+  submittedByUser User          @relation(fields: [submittedByUserId], references: [id], onDelete: Restrict)
+  paymentMethod   PaymentMethod @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
+  reviewedByAdmin AdminUser?    @relation(fields: [reviewedByAdminId], references: [id], onDelete: Restrict)
+
+  @@unique([paymentMethodId, transactionId])
+  @@index([transactionId])
+  @@index([purchaseId, status])
+  @@index([status, submittedAt])
+}
+
+// ============================================================================
+// 10. MODERATION
+// ============================================================================
+
+model UserReport {
+  id               String         @id @default(uuid()) @db.Uuid
+  reporterUserId   String         @db.Uuid
+  reportedUserId   String?        @db.Uuid
+  assessmentId     String?        @db.Uuid
+  customQuestionId String?        @db.Uuid
+  category         ReportCategory
+  status           ReportStatus   @default(PENDING)
+  explanation      String?
+  internalNotes    String?
+  assignedAdminId  String?        @db.Uuid
+  resolvedAt       DateTime?      @db.Timestamptz(6)
+  createdAt        DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime       @updatedAt @db.Timestamptz(6)
+
+  reporterUser   User            @relation("ReporterUser", fields: [reporterUserId], references: [id], onDelete: Restrict)
+  reportedUser   User?           @relation("ReportedUser", fields: [reportedUserId], references: [id], onDelete: Restrict)
+  assessment     Assessment?     @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  customQuestion CustomQuestion? @relation(fields: [customQuestionId], references: [id], onDelete: Restrict)
+  assignedAdmin  AdminUser?      @relation(fields: [assignedAdminId], references: [id], onDelete: Restrict)
+
+  moderationActions ModerationAction[]
+
+  @@index([status, category])
+  @@index([reportedUserId])
+  @@index([reporterUserId])
+  @@index([assignedAdminId])
+}
+
+model ModerationAction {
+  id           String               @id @default(uuid()) @db.Uuid
+  reportId     String?              @db.Uuid
+  targetUserId String?              @db.Uuid
+  adminUserId  String               @db.Uuid
+  actionType   ModerationActionType
+  reason       String?
+  internalNote String?
+  createdAt    DateTime             @default(now()) @db.Timestamptz(6)
+
+  report     UserReport? @relation(fields: [reportId], references: [id], onDelete: Restrict)
+  targetUser User?       @relation(fields: [targetUserId], references: [id], onDelete: Restrict)
+  adminUser  AdminUser   @relation(fields: [adminUserId], references: [id], onDelete: Restrict)
+
+  @@index([reportId, createdAt])
+  @@index([targetUserId, createdAt])
+  @@index([adminUserId, createdAt])
+}
+
+model ProhibitedTerm {
+  id               String    @id @default(uuid()) @db.Uuid
+  term             String
+  language         Language?
+  isRegex          Boolean   @default(false)
+  isActive         Boolean   @default(true)
+  createdByAdminId String?   @db.Uuid
+  createdAt        DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @db.Timestamptz(6)
+
+  createdByAdmin AdminUser? @relation(fields: [createdByAdminId], references: [id], onDelete: SetNull)
+
+  @@unique([term, language])
+  @@index([isActive, language])
+}
+
+model QuestionModerationRecord {
+  id                String                     @id @default(uuid()) @db.Uuid
+  questionId        String?                    @db.Uuid
+  customQuestionId  String?                    @db.Uuid
+  decision          QuestionModerationDecision
+  reason            String?
+  internalNotes     String?
+  reviewedByAdminId String                     @db.Uuid
+  createdAt         DateTime                   @default(now()) @db.Timestamptz(6)
+
+  question        Question?       @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  customQuestion  CustomQuestion? @relation(fields: [customQuestionId], references: [id], onDelete: Restrict)
+  reviewedByAdmin AdminUser       @relation(fields: [reviewedByAdminId], references: [id], onDelete: Restrict)
+
+  @@index([questionId, createdAt])
+  @@index([customQuestionId, createdAt])
+  @@index([reviewedByAdminId])
+}
+
+// ============================================================================
+// 11. ANONYMOUS REPORTS
+// ============================================================================
+
+model ApprovedTelegramChannel {
+  id                String    @id @default(uuid()) @db.Uuid
+  telegramChannelId BigInt    @unique
+  channelUsername   String?
+  channelTitle      String
+  isActive          Boolean   @default(true)
+  approvedByAdminId String    @db.Uuid
+  approvedAt        DateTime  @default(now()) @db.Timestamptz(6)
+  revokedAt         DateTime? @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @db.Timestamptz(6)
+
+  approvedByAdmin AdminUser @relation(fields: [approvedByAdminId], references: [id], onDelete: Restrict)
+
+  reportRequests AnonymousReportRequest[]
+  publications   AnonymousReportPublication[]
+
+  @@index([isActive])
+}
+
+model AnonymousReportRequest {
+  id                       String                       @id @default(uuid()) @db.Uuid
+  assessmentId             String                       @db.Uuid
+  requestedByParticipantId String                       @db.Uuid
+  channelId                String                       @db.Uuid
+  status                   AnonymousReportRequestStatus @default(PENDING)
+  failureReason            String?
+  requestedAt              DateTime                     @default(now()) @db.Timestamptz(6)
+  processedAt              DateTime?                    @db.Timestamptz(6)
+
+  assessment             Assessment              @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  requestedByParticipant AssessmentParticipant   @relation(fields: [assessmentId, requestedByParticipantId], references: [assessmentId, id], onDelete: Restrict)
+  channel                ApprovedTelegramChannel @relation(fields: [channelId], references: [id], onDelete: Restrict)
+
+  publication AnonymousReportPublication?
+
+  @@index([assessmentId, status])
+  @@index([channelId, status])
+}
+
+model AnonymousReportConsent {
+  id            String    @id @default(uuid()) @db.Uuid
+  assessmentId  String    @db.Uuid
+  participantId String    @db.Uuid
+  consented     Boolean
+  consentedAt   DateTime  @default(now()) @db.Timestamptz(6)
+  revokedAt     DateTime? @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(6)
+
+  assessment  Assessment            @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  participant AssessmentParticipant @relation(fields: [assessmentId, participantId], references: [assessmentId, id], onDelete: Restrict)
+
+  @@unique([assessmentId, participantId])
+}
+
+model AnonymousReportPublication {
+  id                         String   @id @default(uuid()) @db.Uuid
+  requestId                  String   @unique @db.Uuid
+  channelId                  String   @db.Uuid
+  pairwiseCompatibilityScore Decimal  @db.Decimal(8, 2)
+  averageIndividualScore     Decimal  @db.Decimal(8, 2)
+  telegramMessageId          BigInt?
+  publishedAt                DateTime @default(now()) @db.Timestamptz(6)
+
+  request AnonymousReportRequest  @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  channel ApprovedTelegramChannel @relation(fields: [channelId], references: [id], onDelete: Restrict)
+
+  @@index([channelId, publishedAt])
+}
+
+// ============================================================================
+// 12. SYSTEM SETTINGS
+// ============================================================================
+
+model SystemSetting {
+  id               String           @id @default(uuid()) @db.Uuid
+  key              SystemSettingKey @unique
+  value            Json
+  description      String?
+  updatedByAdminId String?          @db.Uuid
+  createdAt        DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime         @updatedAt @db.Timestamptz(6)
+
+  updatedByAdmin AdminUser? @relation(fields: [updatedByAdminId], references: [id], onDelete: SetNull)
+}

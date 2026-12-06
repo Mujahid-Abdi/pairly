@@ -1,4 +1,4 @@
-import { Language } from '@prisma/client';
+import { GameContentTone, GameDifficulty, GameType, Language } from '@prisma/client';
 import { AppError } from '../../utils/AppError';
 import type { GeneratedQuestionCandidate } from './ai.openrouter.client';
 
@@ -46,7 +46,7 @@ const THOUGHTFUL_CUE_PATTERNS: RegExp[] = [
 const PLACEHOLDER_TEXT_PATTERN =
   /^(todo|tbd|n\/a|placeholder|question\s*\d*|\.{2,}|\?+)$/i;
 
-function normalizeTextForComparison(text: string): string {
+export function normalizeTextForComparison(text: string): string {
   return text
     .toLowerCase()
     .replace(/['’"`]/g, '')
@@ -92,6 +92,11 @@ function tokenizeNormalized(normalized: string): Set<string> {
     'where',
     'why',
     'if',
+    'more',
+    'most',
+    'likely',
+    'during',
+    'about',
   ]);
   const tokens = normalized
     .split(' ')
@@ -105,7 +110,7 @@ function tokenizeNormalized(normalized: string): Set<string> {
   return new Set(tokens);
 }
 
-function jaccardSimilarity(a: string, b: string): number {
+export function jaccardSimilarity(a: string, b: string): number {
   const setA = tokenizeNormalized(a);
   const setB = tokenizeNormalized(b);
   if (setA.size === 0 || setB.size === 0) {
@@ -331,6 +336,207 @@ export function validateGeneratedBatchQuality(
         `Generated batch was too formal (${playfulCount}/${slice.length} playful, expected >= ${minPlayfulCount} for 70-80% entertainment target)`,
         'TOO_FORMAL',
         { playfulCount, thoughtfulCount, total: slice.length },
+      );
+    }
+  }
+
+  return {
+    total: slice.length,
+    playfulCount,
+    thoughtfulCount,
+    formalClinicalCount,
+    playfulRatio,
+    classifications,
+  };
+}
+
+export interface GeneratedGameQuestionCandidate {
+  tone: GameContentTone;
+  difficulty: GameDifficulty;
+  tags: string[];
+  translations: Partial<
+    Record<Language, { text: string; promptHint?: string | null }>
+  >;
+  choices?: {
+    choiceA: {
+      translations: Partial<Record<Language, { label: string }>>;
+    };
+    choiceB: {
+      translations: Partial<Record<Language, { label: string }>>;
+    };
+  } | null;
+}
+
+/**
+ * Validates AI-generated Pairly Game Content batches across language completeness,
+ * game-type structural rules (e.g., distinct Choice A/B for WOULD_YOU_RATHER,
+ * open-ended suitability for QUICK_FIRE, two-player framing for WHO_IS_MORE_LIKELY),
+ * duplicate detection, and the 75% playful / 25% thoughtful target distribution.
+ */
+export function validateGeneratedGameBatchQuality(
+  candidates: GeneratedGameQuestionCandidate[],
+  options: {
+    gameType: GameType;
+    targetLanguages: Language[];
+    requestedCount: number;
+    avoidQuestions?: string[];
+  },
+): QualityValidationReport {
+  if (candidates.length < options.requestedCount) {
+    throw buildQualityError(
+      `OpenRouter returned ${candidates.length} game question(s), fewer than requested ${options.requestedCount}`,
+      'INSUFFICIENT_QUESTIONS',
+    );
+  }
+
+  const slice = candidates.slice(0, options.requestedCount);
+  const seenNormalized = new Set<string>();
+  const seenNormalizedList: string[] = [];
+  const avoidNormalized = (options.avoidQuestions ?? [])
+    .map(normalizeTextForComparison)
+    .filter(Boolean);
+  const openingCounts = new Map<string, number>();
+  const classifications: QuestionToneCategory[] = [];
+  const primaryLang =
+    options.targetLanguages.includes(Language.ENGLISH)
+      ? Language.ENGLISH
+      : options.targetLanguages[0]!;
+
+  for (let i = 0; i < slice.length; i += 1) {
+    const candidate = slice[i]!;
+
+    for (const lang of options.targetLanguages) {
+      const text = candidate.translations[lang]?.text?.trim() ?? '';
+      if (text.length < 4 || PLACEHOLDER_TEXT_PATTERN.test(text)) {
+        throw buildQualityError(
+          `Game question #${i + 1} has missing or placeholder ${lang} text`,
+          'MALFORMED_TRANSLATIONS',
+        );
+      }
+    }
+
+    if (options.gameType === GameType.WOULD_YOU_RATHER) {
+      if (!candidate.choices?.choiceA || !candidate.choices?.choiceB) {
+        throw buildQualityError(
+          `WOULD_YOU_RATHER question #${i + 1} must include both choiceA and choiceB`,
+          'INVALID_OPTIONS',
+        );
+      }
+
+      for (const lang of options.targetLanguages) {
+        const labelA = candidate.choices.choiceA.translations[lang]?.label?.trim() ?? '';
+        const labelB = candidate.choices.choiceB.translations[lang]?.label?.trim() ?? '';
+        if (!labelA || !labelB || PLACEHOLDER_TEXT_PATTERN.test(labelA) || PLACEHOLDER_TEXT_PATTERN.test(labelB)) {
+          throw buildQualityError(
+            `WOULD_YOU_RATHER question #${i + 1} is missing ${lang} choice labels`,
+            'INVALID_OPTIONS',
+          );
+        }
+        if (normalizeTextForComparison(labelA) === normalizeTextForComparison(labelB)) {
+          throw buildQualityError(
+            `WOULD_YOU_RATHER question #${i + 1} has identical choiceA and choiceB in ${lang}`,
+            'INVALID_OPTIONS',
+          );
+        }
+      }
+    } else if (options.gameType === GameType.QUICK_FIRE) {
+      const primaryText = candidate.translations[primaryLang]?.text?.trim() ?? '';
+      if (primaryText.length > 260) {
+        throw buildQualityError(
+          `QUICK_FIRE question #${i + 1} is too long for rapid-fire play (${primaryText.length} chars)`,
+          'MALFORMED_TRANSLATIONS',
+        );
+      }
+    } else if (options.gameType === GameType.WHO_IS_MORE_LIKELY) {
+      const enText = candidate.translations[Language.ENGLISH]?.text?.trim();
+      if (
+        enText &&
+        !/\b(who|which|more likely|most likely|first to)\b/i.test(enText)
+      ) {
+        throw buildQualityError(
+          `WHO_IS_MORE_LIKELY question #${i + 1} must be framed for choosing one of two players`,
+          'MALFORMED_TRANSLATIONS',
+        );
+      }
+    }
+
+    const primaryText = candidate.translations[primaryLang]?.text?.trim() ?? '';
+    const normPrimary = normalizeTextForComparison(primaryText);
+    if (!normPrimary) {
+      throw buildQualityError(
+        `Game question #${i + 1} has invalid ${primaryLang} text`,
+        'MALFORMED_TRANSLATIONS',
+      );
+    }
+
+    if (
+      seenNormalized.has(normPrimary) ||
+      seenNormalizedList.some((prev) => jaccardSimilarity(prev, normPrimary) >= 0.72)
+    ) {
+      throw buildQualityError(
+        'OpenRouter returned duplicate or near-duplicate game questions within batch',
+        'DUPLICATE_QUESTION',
+      );
+    }
+
+    // Intra-batch near-duplicate prevention; DB conflicts against existing questions are
+    // handled cleanly at persistence/moderation so conflicts are reported rather than hard-dropped.
+    if (
+      avoidNormalized.some(
+        (prev) => prev === normPrimary || jaccardSimilarity(prev, normPrimary) >= 0.85,
+      )
+    ) {
+      throw buildQualityError(
+        'OpenRouter repeated an existing game question from the avoid list',
+        'DUPLICATE_QUESTION',
+      );
+    }
+
+    seenNormalized.add(normPrimary);
+    seenNormalizedList.push(normPrimary);
+
+    const stem = extractOpeningStem(primaryText);
+    if (stem && options.gameType !== GameType.WHO_IS_MORE_LIKELY) {
+      openingCounts.set(stem, (openingCounts.get(stem) ?? 0) + 1);
+    }
+
+    const enForTone = candidate.translations[Language.ENGLISH]?.text;
+    const tone: QuestionToneCategory = enForTone
+      ? classifyQuestionTone(enForTone)
+      : candidate.tone === GameContentTone.THOUGHTFUL
+        ? 'THOUGHTFUL'
+        : 'PLAYFUL';
+    classifications.push(tone);
+  }
+
+  if (slice.length >= 4 && options.gameType !== GameType.WHO_IS_MORE_LIKELY) {
+    const maxSameStem = Math.max(...Array.from(openingCounts.values()));
+    if (maxSameStem >= Math.max(3, Math.ceil(slice.length * 0.5))) {
+      throw buildQualityError(
+        'Generated game questions used overly repetitive opening phrases',
+        'REPETITIVE_STRUCTURE',
+      );
+    }
+  }
+
+  const playfulCount = classifications.filter((c) => c === 'PLAYFUL').length;
+  const thoughtfulCount = classifications.filter((c) => c === 'THOUGHTFUL').length;
+  const formalClinicalCount = classifications.filter((c) => c === 'FORMAL_CLINICAL').length;
+  const playfulRatio = slice.length > 0 ? playfulCount / slice.length : 1;
+
+  if (formalClinicalCount > 0) {
+    throw buildQualityError(
+      'Generated game questions sounded clinical or like a formal exam',
+      'CLINICAL_EXAM_TONE',
+    );
+  }
+
+  if (slice.length >= 4) {
+    const minPlayfulCount = Math.ceil(slice.length * 0.6);
+    if (playfulCount < minPlayfulCount) {
+      throw buildQualityError(
+        `Generated game batch was too serious (${playfulCount}/${slice.length} playful, expected >= ${minPlayfulCount} for 75/25 entertainment target)`,
+        'TOO_FORMAL',
       );
     }
   }

@@ -364,6 +364,47 @@ function collectModerationTextEntries(
 }
 
 export const aiService = {
+  /**
+   * Internal server-only helper returning decrypted OpenRouter credentials and active
+   * multi-model settings so Game Content generation reuses the exact same AI system.
+   */
+  async resolveRuntimeOpenRouterConfig(): Promise<{
+    config: StoredAiConfigValue;
+    apiKey: string;
+    persistTelemetry: () => Promise<void>;
+  }> {
+    const setting = await prisma.systemSetting.findUnique({
+      where: { key: SystemSettingKey.AI_GENERATION_CONFIG },
+    });
+    const config = parseStoredConfig(setting?.value);
+
+    if (!config.enabled) {
+      throw new AppError(
+        'AI question generation is currently disabled by administrators',
+        409,
+        { code: 'AI_GENERATION_DISABLED' },
+      );
+    }
+
+    const apiKey = config.encryptedApiKey
+      ? decryptAiApiKey(config.encryptedApiKey)
+      : env.OPENROUTER_API_KEY ?? null;
+
+    if (!apiKey) {
+      throw new AppError(
+        'OpenRouter API key is not configured by administrators',
+        503,
+        { code: 'OPENROUTER_API_KEY_MISSING' },
+      );
+    }
+
+    return {
+      config,
+      apiKey,
+      persistTelemetry: () => persistTrackerSnapshotBestEffort(config),
+    };
+  },
+
   async getPublicConfig(
     actor: AuthenticatedAdmin,
   ): Promise<AiGenerationConfigPublicDto> {

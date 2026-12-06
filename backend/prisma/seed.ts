@@ -270,14 +270,115 @@ export async function seedQuestionCategories(
   });
 }
 
+export const GAME_CATEGORY_DEFINITIONS = [
+  {
+    code: 'FUNNY_RIDICULOUS',
+    nameEn: 'Funny & Ridiculous',
+    nameOm: 'Kofalchiisaa fi Ajaaʼiba',
+    nameAm: 'አስቂኝ እና አዝናኝ',
+    description: 'Absurd, hilarious, and lighthearted scenarios made for laughs.',
+    displayOrder: 1,
+  },
+  {
+    code: 'UNEXPECTED',
+    nameEn: 'Unexpected',
+    nameOm: 'Kan Hin Eegamne',
+    nameAm: 'ያልተጠበቀ',
+    description: 'Surprising twists and curveballs that catch participants off guard.',
+    displayOrder: 2,
+  },
+  {
+    code: 'IMAGINATION',
+    nameEn: 'Imagination',
+    nameOm: 'Yaada Sammuu (Imagination)',
+    nameAm: 'ምናብ እና ፈጠራ',
+    description: 'Creative hypothetical worlds, superpowers, and playful role-play prompts.',
+    displayOrder: 3,
+  },
+  {
+    code: 'DAILY_LIFE',
+    nameEn: 'Daily Life',
+    nameOm: 'Jireenya Guyyuu',
+    nameAm: 'የዕለት ተዕለት ሕይወት',
+    description: 'Relatable everyday habits, food quirks, chores, and routine comedy.',
+    displayOrder: 4,
+  },
+  {
+    code: 'LOVE_RELATIONSHIPS',
+    nameEn: 'Love & Relationships',
+    nameOm: 'Jaalalaa fi Hariiroo',
+    nameAm: 'ፍቅር እና ግንኙነት',
+    description: 'Playful and warm prompts about affection, couple habits, and memories.',
+    displayOrder: 5,
+  },
+  {
+    code: 'DEBATE',
+    nameEn: 'Debate',
+    nameOm: 'Mormii Taphaa',
+    nameAm: 'አዝናኝ ክርክር',
+    description: 'Fun harmless disagreements, hot takes, and friendly couple debates.',
+    displayOrder: 6,
+  },
+  {
+    code: 'PERSONALITY',
+    nameEn: 'Personality',
+    nameOm: 'Amala Dhuunfaa',
+    nameAm: 'ስብዕና እና ባህሪ',
+    description: 'Quirky traits, stress reactions, social energy, and funny instincts.',
+    displayOrder: 7,
+  },
+  {
+    code: 'BRAIN_TWISTERS',
+    nameEn: 'Brain Twisters',
+    nameOm: 'Qormaata Sammuu',
+    nameAm: 'የአእምሮ እንቆቅልሽ',
+    description: 'Clever dilemmas, tricky trade-offs, and creative quick-thinking prompts.',
+    displayOrder: 8,
+  },
+] as const;
+
+/**
+ * Idempotently seeds the baseline game content categories.
+ */
+export async function seedGameCategories(
+  prismaClient: PrismaClient,
+): Promise<{ gameCategoriesCount: number }> {
+  return prismaClient.$transaction(async (tx) => {
+    for (const cat of GAME_CATEGORY_DEFINITIONS) {
+      await tx.gameCategory.upsert({
+        where: { code: cat.code },
+        update: {
+          nameEn: cat.nameEn,
+          nameOm: cat.nameOm,
+          nameAm: cat.nameAm,
+          description: cat.description,
+          displayOrder: cat.displayOrder,
+        },
+        create: {
+          code: cat.code,
+          nameEn: cat.nameEn,
+          nameOm: cat.nameOm,
+          nameAm: cat.nameAm,
+          description: cat.description,
+          isActive: true,
+          displayOrder: cat.displayOrder,
+        },
+      });
+    }
+
+    return { gameCategoriesCount: GAME_CATEGORY_DEFINITIONS.length };
+  });
+}
+
 async function main(): Promise<void> {
   const prisma = new PrismaClient();
   try {
     const rolesResult = await seedAdminRolesAndPermissions(prisma);
     const combinationsResult = await seedReligionCombinations(prisma);
     const categoriesResult = await seedQuestionCategories(prisma);
+    const gameCategoriesResult = await seedGameCategories(prisma);
     console.info(
-      `Seeded ${rolesResult.rolesCount} admin roles, ${rolesResult.permissionsCount} permissions, ${combinationsResult.combinationsCount} religion combinations, and ${categoriesResult.categoriesCount} question categories.`,
+      `Seeded ${rolesResult.rolesCount} admin roles, ${rolesResult.permissionsCount} permissions, ${combinationsResult.combinationsCount} religion combinations, ${categoriesResult.categoriesCount} question categories, and ${gameCategoriesResult.gameCategoriesCount} game categories.`,
     );
   } finally {
     await prisma.$disconnect();

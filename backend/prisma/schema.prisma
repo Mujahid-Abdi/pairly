@@ -117,6 +117,38 @@ enum AiQuestionReviewStatus {
   REJECTED
 }
 
+enum GameType {
+  QUICK_FIRE
+  WOULD_YOU_RATHER
+  WHO_IS_MORE_LIKELY
+  DAILY_QUESTION
+  DAILY_CHALLENGE
+}
+
+enum GameAnswerType {
+  OPEN_ENDED
+  TWO_CHOICES
+  PLAYER_SELECTION
+  CHALLENGE_SET
+}
+
+enum GameContentSource {
+  ADMIN
+  AI
+  USER
+}
+
+enum GameDifficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum GameContentTone {
+  FUNNY_PLAYFUL
+  THOUGHTFUL
+}
+
 enum ParticipantRole {
   CREATOR
   INVITED
@@ -351,6 +383,7 @@ model User {
   profile                   UserProfile?
   aiGenerationBatches       AiGenerationBatch[]    @relation("AiBatchRequestedByUser")
   personalizedQuestions     PersonalizedQuestion[]
+  createdGameQuestions      GameQuestion[]         @relation("GameQuestionCreatedByUser")
 
   @@index([telegramUsername])
   @@index([accountStatus])
@@ -465,6 +498,13 @@ model AdminUser {
   aiGenerationBatches        AiGenerationBatch[]       @relation("AiBatchRequestedByAdmin")
   reviewedAiQuestions        AiGeneratedQuestion[]     @relation("AiQuestionReviewedByAdmin")
   promotedPersonalizedQs     PersonalizedQuestion[]    @relation("PersonalizedQuestionPromoter")
+  createdGameQuestions       GameQuestion[]            @relation("GameQuestionCreatedByAdmin")
+  reviewedGameQuestions      GameQuestion[]            @relation("GameQuestionReviewedByAdmin")
+  archivedGameQuestions      GameQuestion[]            @relation("GameQuestionArchivedByAdmin")
+  gameModerationRecords      GameModerationRecord[]
+  gameAiGenerationBatches    GameAiGenerationBatch[]   @relation("GameAiBatchRequestedByAdmin")
+  createdDailyChallenges     DailyChallenge[]          @relation("DailyChallengeCreatedByAdmin")
+  reviewedDailyChallenges    DailyChallenge[]          @relation("DailyChallengeReviewedByAdmin")
 
   @@index([roleId])
   @@index([isActive])
@@ -1645,4 +1685,208 @@ model PersonalizedAnswerOption {
   @@unique([personalizedQuestionId, displayOrder], map: "PersonalizedAnswerOption_pqId_displayOrder_key")
   @@unique([personalizedQuestionId, optionKey], map: "PersonalizedAnswerOption_pqId_optionKey_key")
   @@unique([personalizedQuestionId, id], map: "PersonalizedAnswerOption_pqId_id_key")
+}
+
+// ============================================================================
+// PAIRLY GAME CONTENT MANAGEMENT SYSTEM (FOUNDATION)
+// Strictly isolated from assessment questions, snapshots, and compatibility scoring.
+// ============================================================================
+
+model GameCategory {
+  id           String   @id @default(uuid()) @db.Uuid
+  code         String   @unique
+  nameEn       String
+  nameOm       String
+  nameAm       String
+  description  String?
+  isActive     Boolean  @default(true)
+  displayOrder Int      @default(0)
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(6)
+
+  questions           GameQuestion[]
+  aiGenerationBatches GameAiGenerationBatch[]
+
+  @@index([isActive, displayOrder])
+}
+
+model GameAiGenerationBatch {
+  id                 String     @id @default(uuid()) @db.Uuid
+  gameType           GameType
+  categoryId         String     @db.Uuid
+  targetLanguages    Language[]
+  requestedCount     Int
+  model              String
+  promptSummary      String?
+  rawResponseSummary String?
+  status             String     @default("COMPLETED")
+  errorMessage       String?
+  requestedByAdminId String     @db.Uuid
+  createdAt          DateTime   @default(now()) @db.Timestamptz(6)
+
+  category         GameCategory   @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  requestedByAdmin AdminUser      @relation("GameAiBatchRequestedByAdmin", fields: [requestedByAdminId], references: [id], onDelete: Restrict)
+  questions        GameQuestion[]
+
+  @@index([gameType, createdAt])
+  @@index([categoryId])
+  @@index([requestedByAdminId])
+}
+
+model GameQuestion {
+  id                    String            @id @default(uuid()) @db.Uuid
+  gameType              GameType
+  categoryId            String            @db.Uuid
+  answerType            GameAnswerType
+  tone                  GameContentTone   @default(FUNNY_PLAYFUL)
+  difficulty            GameDifficulty    @default(EASY)
+  tags                  String[]          @default([])
+  source                GameContentSource @default(ADMIN)
+  moderationStatus      QuestionStatus    @default(DRAFT)
+  isActive              Boolean           @default(true)
+  hasProhibitedTermMatch Boolean          @default(false)
+  prohibitedTermMatches Json?
+  duplicateConflicts    Json?
+  aiBatchId             String?           @db.Uuid
+  createdByAdminId      String?           @db.Uuid
+  createdByUserId       String?           @db.Uuid
+  reviewedByAdminId     String?           @db.Uuid
+  reviewedAt            DateTime?         @db.Timestamptz(6)
+  reviewNotes           String?
+  archivedAt            DateTime?         @db.Timestamptz(6)
+  archivedByAdminId     String?           @db.Uuid
+  createdAt             DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime          @updatedAt @db.Timestamptz(6)
+
+  category        GameCategory                 @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  aiBatch         GameAiGenerationBatch?       @relation(fields: [aiBatchId], references: [id], onDelete: SetNull)
+  createdByAdmin  AdminUser?                   @relation("GameQuestionCreatedByAdmin", fields: [createdByAdminId], references: [id], onDelete: SetNull)
+  createdByUser   User?                        @relation("GameQuestionCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  reviewedByAdmin AdminUser?                   @relation("GameQuestionReviewedByAdmin", fields: [reviewedByAdminId], references: [id], onDelete: SetNull)
+  archivedByAdmin AdminUser?                   @relation("GameQuestionArchivedByAdmin", fields: [archivedByAdminId], references: [id], onDelete: SetNull)
+  translations    GameQuestionTranslation[]
+  choices         GameQuestionChoice[]
+  moderationRecords GameModerationRecord[]
+  dailySelections DailyGameQuestionSelection[]
+  challengeItems  DailyChallengeItem[]
+
+  @@index([gameType, moderationStatus, isActive])
+  @@index([categoryId])
+  @@index([source])
+  @@index([tone])
+  @@index([createdAt])
+}
+
+model GameQuestionTranslation {
+  id             String   @id @default(uuid()) @db.Uuid
+  gameQuestionId String   @db.Uuid
+  language       Language
+  text           String
+  promptHint     String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
+
+  gameQuestion GameQuestion @relation(fields: [gameQuestionId], references: [id], onDelete: Cascade)
+
+  @@unique([gameQuestionId, language])
+  @@index([language, isActive])
+}
+
+model GameQuestionChoice {
+  id             String   @id @default(uuid()) @db.Uuid
+  gameQuestionId String   @db.Uuid
+  choiceKey      String
+  displayOrder   Int
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
+
+  gameQuestion GameQuestion                    @relation(fields: [gameQuestionId], references: [id], onDelete: Cascade)
+  translations GameQuestionChoiceTranslation[]
+
+  @@unique([gameQuestionId, choiceKey])
+  @@unique([gameQuestionId, displayOrder])
+}
+
+model GameQuestionChoiceTranslation {
+  id        String   @id @default(uuid()) @db.Uuid
+  choiceId  String   @db.Uuid
+  language  Language
+  label     String
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  choice GameQuestionChoice @relation(fields: [choiceId], references: [id], onDelete: Cascade)
+
+  @@unique([choiceId, language])
+}
+
+model GameModerationRecord {
+  id               String         @id @default(uuid()) @db.Uuid
+  gameQuestionId   String         @db.Uuid
+  moderatorAdminId String         @db.Uuid
+  fromStatus       QuestionStatus
+  toStatus         QuestionStatus
+  reason           String?
+  createdAt        DateTime       @default(now()) @db.Timestamptz(6)
+
+  gameQuestion   GameQuestion @relation(fields: [gameQuestionId], references: [id], onDelete: Cascade)
+  moderatorAdmin AdminUser    @relation(fields: [moderatorAdminId], references: [id], onDelete: Restrict)
+
+  @@index([gameQuestionId, createdAt])
+  @@index([moderatorAdminId])
+}
+
+model DailyChallenge {
+  id               String         @id @default(uuid()) @db.Uuid
+  titleEn          String
+  titleOm          String
+  titleAm          String
+  description      String?
+  scheduledDate    String?
+  difficulty       GameDifficulty @default(EASY)
+  moderationStatus QuestionStatus @default(DRAFT)
+  isActive         Boolean        @default(true)
+  createdByAdminId String?        @db.Uuid
+  reviewedByAdminId String?       @db.Uuid
+  reviewedAt       DateTime?      @db.Timestamptz(6)
+  createdAt        DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime       @updatedAt @db.Timestamptz(6)
+
+  createdByAdmin  AdminUser?           @relation("DailyChallengeCreatedByAdmin", fields: [createdByAdminId], references: [id], onDelete: SetNull)
+  reviewedByAdmin AdminUser?           @relation("DailyChallengeReviewedByAdmin", fields: [reviewedByAdminId], references: [id], onDelete: SetNull)
+  items           DailyChallengeItem[]
+
+  @@index([moderationStatus, isActive])
+  @@index([scheduledDate])
+}
+
+model DailyChallengeItem {
+  id             String   @id @default(uuid()) @db.Uuid
+  challengeId    String   @db.Uuid
+  gameQuestionId String   @db.Uuid
+  displayOrder   Int
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+
+  challenge    DailyChallenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  gameQuestion GameQuestion   @relation(fields: [gameQuestionId], references: [id], onDelete: Restrict)
+
+  @@unique([challengeId, gameQuestionId])
+  @@unique([challengeId, displayOrder])
+  @@index([gameQuestionId])
+}
+
+model DailyGameQuestionSelection {
+  id             String   @id @default(uuid()) @db.Uuid
+  dateKey        String
+  timezone       String
+  language       Language
+  gameQuestionId String   @db.Uuid
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+
+  gameQuestion GameQuestion @relation(fields: [gameQuestionId], references: [id], onDelete: Restrict)
+
+  @@unique([dateKey, language])
+  @@index([gameQuestionId, createdAt])
 }

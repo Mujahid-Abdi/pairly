@@ -1,4 +1,4 @@
-import { AssessmentType } from '@prisma/client';
+import { AssessmentType, GameType, Language } from '@prisma/client';
 
 export const PAIRLY_SYSTEM_PROMPT_VERSION = '2026-12-entertainment-v2';
 
@@ -157,6 +157,101 @@ export function buildPairlyUserPrompt(ctx: PromptBuilderContext): string {
   if ((ctx.regenerationAttempt ?? 0) > 0) {
     sections.push(
       `This is regeneration round #${ctx.regenerationAttempt}: surprise the couple with totally fresh scenarios, different humor styles, and new question openings.`,
+    );
+  }
+
+  return sections.join('\n\n');
+}
+
+export interface GamePromptBuilderContext {
+  gameType: GameType;
+  categoryCode: string;
+  categoryName: string;
+  targetLanguages: Language[];
+  count: number;
+  systemInstructions: string;
+  restrictions: string;
+  focusTopic?: string | null;
+  avoidQuestions?: string[];
+  attemptIndex?: number;
+}
+
+const GAME_TYPE_GUIDANCE: Record<GameType, string> = {
+  [GameType.QUICK_FIRE]:
+    'Game type: QUICK_FIRE — Short, punchy, unexpected, hilarious or sparks-flying open-ended questions (example vibe: "If animals could talk, which one would be the rudest?"). Do NOT include multiple-choice options; answerType MUST be "OPEN_ENDED" and choices MUST be null/omitted.',
+  [GameType.WOULD_YOU_RATHER]:
+    'Game type: WOULD_YOU_RATHER — One hilarious or tricky dilemma with strictly TWO distinct choices (choiceA & choiceB), e.g. "Would you rather sneeze glitter or sweat orange juice?". answerType MUST be "TWO_CHOICES" and choices MUST contain choiceA and choiceB translated into every target language.',
+  [GameType.WHO_IS_MORE_LIKELY]:
+    'Game type: WHO_IS_MORE_LIKELY — An amusing behavioral statement describing who does something funny/relatable so two players can each pick one of themselves (example vibe: "Who is more likely to laugh during a serious conversation?"). Do NOT include multiple-choice options; answerType MUST be "PLAYER_SELECTION" and choices MUST be null/omitted.',
+  [GameType.DAILY_QUESTION]:
+    'Game type: DAILY_QUESTION — A standalone memorable, conversational prompt enjoyable in both Solo Mode and Play Together. Mix playful curiosity with occasional warm reflections. answerType MUST be "OPEN_ENDED" and choices MUST be null/omitted.',
+  [GameType.DAILY_CHALLENGE]:
+    'Game type: DAILY_CHALLENGE — An engaging daily prompt item suitable as part of an entertainment-first couple challenge activity. answerType MUST be "OPEN_ENDED" and choices MUST be null/omitted.',
+};
+
+/**
+ * Builds the OpenRouter system prompt for Pairly Game Content generation,
+ * reusing `PAIRLY_ENTERTAINMENT_SYSTEM_PROMPT` while isolating game schemas from assessments.
+ */
+export function buildPairlyGameSystemPrompt(
+  ctx: GamePromptBuilderContext,
+): string {
+  const rotationHint =
+    VARIETY_ROTATION_HINTS[
+      Math.abs(ctx.attemptIndex ?? 0) % VARIETY_ROTATION_HINTS.length
+    ]!;
+  const langList = ctx.targetLanguages.join(', ');
+
+  return [
+    PAIRLY_ENTERTAINMENT_SYSTEM_PROMPT,
+    '',
+    'IMPORTANT: You are generating standalone GAME CONTENT (NOT a serious relationship assessment). Never treat playful answers as compatibility scores and NEVER output scoring weights or points.',
+    GAME_TYPE_GUIDANCE[ctx.gameType],
+    `CATEGORY FOCUS: ${ctx.categoryCode} (${ctx.categoryName}).`,
+    `STYLE ROTATION FOCUS: ${rotationHint}`,
+    `ADMIN GENERATION INSTRUCTIONS: ${ctx.systemInstructions}`,
+    ctx.restrictions
+      ? `ADMIN RESTRICTIONS (MUST obey strictly): ${ctx.restrictions}`
+      : '',
+    '',
+    'STRICT OUTPUT SCHEMA & LANGUAGE RULES:',
+    `1. Target distribution: ~75% funny, playful, imaginative, unexpected ("tone": "FUNNY_PLAYFUL") and ~25% thoughtful, conversational ("tone": "THOUGHTFUL").`,
+    `2. Generate natural, culturally warm, witty translations for EVERY requested language: ${langList}. Return each language as a key under "translations": { "LANG": { "text": "...", "promptHint": null } }. Include "ENGLISH" whenever it is requested (and always include clear natural translations for all requested languages without placeholders).`,
+    ctx.gameType === GameType.WOULD_YOU_RATHER
+      ? `3. Because gameType is WOULD_YOU_RATHER, each item MUST include "choices": { "choiceA": { "translations": { <requested languages>: { "label": "..." } } }, "choiceB": { "translations": { <requested languages>: { "label": "..." } } } } with two distinct, funny/intriguing options.`
+      : `3. Because gameType is ${ctx.gameType}, omit or set "choices": null — NEVER force multiple-choice options onto open-ended or player-selection games.`,
+    '4. Output ONLY valid raw JSON matching:',
+    '{ "questions": [ { "tone": "FUNNY_PLAYFUL" | "THOUGHTFUL", "difficulty": "EASY" | "MEDIUM" | "HARD", "tags": ["tag1", "tag2"], "translations": { "ENGLISH": { "text": "...", "promptHint": null } }, "choices": null | { "choiceA": { "translations": { "ENGLISH": { "label": "..." } } }, "choiceB": { "translations": { "ENGLISH": { "label": "..." } } } } } ] }',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+/**
+ * Builds the user prompt for Pairly Game Content AI batch generation.
+ */
+export function buildPairlyGameUserPrompt(ctx: GamePromptBuilderContext): string {
+  const playfulTarget = Math.max(1, Math.round(ctx.count * 0.75));
+  const thoughtfulTarget = Math.max(0, ctx.count - playfulTarget);
+
+  const sections: string[] = [
+    `Generate exactly ${ctx.count} original Pairly game question(s) for gameType=${ctx.gameType} in category=${ctx.categoryCode} (${ctx.categoryName}).`,
+    `Target languages: ${ctx.targetLanguages.join(', ')}.`,
+    ctx.count >= 4
+      ? `Distribution target: about ${playfulTarget} FUNNY_PLAYFUL (~75%) and ${thoughtfulTarget} THOUGHTFUL (~25%).`
+      : `Make questions vibrant, funny/playful or warmly conversational—never clinical or boring.`,
+  ];
+
+  if (ctx.focusTopic) {
+    sections.push(`Optional creative angle: ${ctx.focusTopic}.`);
+  }
+
+  if (ctx.avoidQuestions && ctx.avoidQuestions.length > 0) {
+    sections.push(
+      `AVOID REPEATING OR PARAPHRASING ANY EXISTING QUESTIONS BELOW:\n${ctx.avoidQuestions
+        .slice(0, 25)
+        .map((q, idx) => `${idx + 1}. ${q}`)
+        .join('\n')}`,
     );
   }
 

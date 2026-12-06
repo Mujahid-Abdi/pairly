@@ -233,6 +233,7 @@ vi.mock('../src/database/prisma', () => ({
 }));
 
 import { startBotPolling, stopBot } from '../src/bot/bot';
+import { getBotMessages } from '../src/bot/i18n';
 import {
   COMMAND_MENU_TARGETS,
   PAIRLY_BOT_COMMANDS,
@@ -300,11 +301,26 @@ describe('Telegram Bot Registration Flow', () => {
     expect(progressByTelegramId.get(10001n)?.currentStep).toBe(RegistrationStep.DATE_OF_BIRTH);
 
     await handleTextMessage(ctx, '1997-04-15');
-    expect(replies.at(-1)?.text).toContain('Registration complete! Welcome to Pairly, Ahmad Ali.');
-    expect(replies.at(-1)?.text).toContain('Telegram Menu button');
-    expect(replies.at(-1)?.text).toContain('/new_assessment');
-    expect(replies.at(-1)?.text).not.toContain('Available commands:\n/start — View your registration status');
-    expect(replies.at(-1)?.text).not.toContain('1997-04-15');
+    const completionReply = replies.at(-1);
+    expect(completionReply?.text).toContain('Registration complete! Welcome to Pairly, Ahmad Ali.');
+    expect(completionReply?.text).toContain('Understand Each Other Better');
+    expect(completionReply?.text).not.toContain('/new_assessment');
+    expect(completionReply?.text).not.toContain('/invitations');
+    expect(completionReply?.text).not.toContain('1997-04-15');
+    const completionMarkup = (completionReply?.extra as { reply_markup?: any })?.reply_markup;
+    expect(completionMarkup?.resize_keyboard).toBe(true);
+    expect(completionMarkup?.is_persistent).toBe(true);
+    expect(completionMarkup?.keyboard?.flat().map((btn: any) => btn.text ?? btn)).toEqual([
+      '💑 New Assessment',
+      '💌 My Invitations',
+      '📊 My Assessments',
+      '👤 My Profile',
+      '🌍 Change Language',
+      '🎁 Plans & Packages',
+      '❓ Help',
+      '🎮 Solo Games',
+      '👫 Play Together (Coming Soon)',
+    ]);
 
     const savedUser = usersByTelegramId.get(10001n);
     expect(savedUser).toBeDefined();
@@ -420,7 +436,22 @@ describe('Telegram Bot Registration Flow', () => {
     await handleStartCommand(ctx);
 
     expect(replies[0]?.text).toContain('Baga nagaan deebitan, Biftu!');
-    expect(replies[0]?.text).toContain('Menu Telegram');
+    expect(replies[0]?.text).toContain('Wal Hubachuu Caalaa');
+    expect(replies[0]?.text).not.toContain('/new_assessment');
+    const oromoMarkup = (replies[0]?.extra as { reply_markup?: any })?.reply_markup;
+    expect(oromoMarkup?.resize_keyboard).toBe(true);
+    expect(oromoMarkup?.is_persistent).toBe(true);
+    expect(oromoMarkup?.keyboard?.flat().map((btn: any) => btn.text ?? btn)).toEqual([
+      getBotMessages(Language.AFAN_OROMO).menuNewAssessment,
+      getBotMessages(Language.AFAN_OROMO).menuMyInvitations,
+      getBotMessages(Language.AFAN_OROMO).menuMyAssessments,
+      getBotMessages(Language.AFAN_OROMO).menuMyProfile,
+      getBotMessages(Language.AFAN_OROMO).menuChangeLanguage,
+      getBotMessages(Language.AFAN_OROMO).menuPlansAndPackages,
+      getBotMessages(Language.AFAN_OROMO).menuHelp,
+      getBotMessages(Language.AFAN_OROMO).menuSoloGames,
+      getBotMessages(Language.AFAN_OROMO).menuPlayTogetherSoon,
+    ]);
     expect(usersByTelegramId.size).toBe(1);
     expect(usersByTelegramId.get(50001n)?.telegramUsername).toBe('new_name');
     expect(progressByTelegramId.has(50001n)).toBe(false);

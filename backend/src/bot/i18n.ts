@@ -402,6 +402,15 @@ export interface BotMessages {
   soloAnswerStatusAnswered: string;
   soloAnswerStatusSkipped: string;
   soloAnswerStatusTimedOut: string;
+  menuNewAssessment: string;
+  menuMyInvitations: string;
+  menuMyAssessments: string;
+  menuMyProfile: string;
+  menuChangeLanguage: string;
+  menuPlansAndPackages: string;
+  menuHelp: string;
+  menuSoloGames: string;
+  menuPlayTogetherSoon: string;
 }
 
 export const LANGUAGE_SELECTION_PROMPT = [
@@ -441,31 +450,21 @@ const translations: Record<Language, BotMessages> = {
       `Welcome back! You have an incomplete registration. Let's continue from: ${stepLabel}.`,
     registrationComplete: (displayName: string) =>
       [
-        `Registration complete! Welcome to Pairly, ${displayName}.`,
+        `🎉 Registration complete! Welcome to Pairly, ${displayName}.`,
         '',
-        'Main Menu:',
-        'Tap the Telegram Menu button at the bottom-left to browse all Pairly commands, or jump right in:',
-        '• /new_assessment — Create a new compatibility assessment',
-        '• /invitations — Send, view, or manage invitations',
-        '• /assessments — Answer assessments and view results',
-        '• /profile — View or update your profile and AI summary',
-        '• /language — Change your preferred bot language',
-        '• /plans — Browse available assessment packages',
-        '• /help — Open full help',
+        '💞 Understand Each Other Better.',
+        '',
+        "Choose what you'd like to explore below.",
       ].join('\n'),
     welcomeBack: (displayName: string) =>
       [
-        `Welcome back, ${displayName}! You are already registered on Pairly.`,
+        `👋 Welcome back, ${displayName}!`,
         '',
-        'Main Menu:',
-        'Tap the Telegram Menu button at the bottom-left to browse all Pairly commands, or jump right in:',
-        '• /new_assessment — Create a new compatibility assessment',
-        '• /invitations — Send, view, or manage invitations',
-        '• /assessments — Answer assessments and view results',
-        '• /profile — View or update your profile and AI summary',
-        '• /language — Change your preferred bot language',
-        '• /plans — Browse available assessment packages',
-        '• /help — Open full help',
+        "You're already registered on Pairly.",
+        '',
+        '💞 Understand Each Other Better.',
+        '',
+        "Choose what you'd like to explore below.",
       ].join('\n'),
     helpText: [
       'Pairly Bot Help',
@@ -1153,6 +1152,15 @@ const translations: Record<Language, BotMessages> = {
     soloAnswerStatusAnswered: 'Answered',
     soloAnswerStatusSkipped: 'Skipped',
     soloAnswerStatusTimedOut: 'Timed out',
+    menuNewAssessment: '💑 New Assessment',
+    menuMyInvitations: '💌 My Invitations',
+    menuMyAssessments: '📊 My Assessments',
+    menuMyProfile: '👤 My Profile',
+    menuChangeLanguage: '🌍 Change Language',
+    menuPlansAndPackages: '🎁 Plans & Packages',
+    menuHelp: '❓ Help',
+    menuSoloGames: '🎮 Solo Games',
+    menuPlayTogetherSoon: '👫 Play Together (Coming Soon)',
   },
   [Language.AFAN_OROMO]: {
     languageName: 'Afan Oromo',
@@ -1178,31 +1186,21 @@ const translations: Record<Language, BotMessages> = {
       `Baga nagaan deebitan! Galmeen keessan hin xumuramne. Bakka itti aanu irraa haa itti fufnu: ${stepLabel}.`,
     registrationComplete: (displayName: string) =>
       [
-        `Galmeen keessan milkaaʼinaan xumurameera! Baga gara Pairly nagaan dhuftan, ${displayName}.`,
+        `🎉 Galmeen keessan milkaaʼinaan xumurameera! Baga gara Pairly nagaan dhuftan, ${displayName}.`,
         '',
-        'Menuu Guddaa:',
-        'Ajajawwan Pairly hunda argachuuf qabduu Menu Telegram gara bitaa gadii jiru tuqaa, ykn asirraa jalqabaa:',
-        '• /new_assessment — Qorannoo walsimannaa haaraa uumuu',
-        '• /invitations — Affeerraa erguu, ilaaluu fi bulchuu',
-        '• /assessments — Qorannoo deebisuu fi buʼaa ilaaluu',
-        '• /profile — Piroofaayilii fi odeeffannoo AI keessan ilaaluu ykn haaromsuu',
-        '• /language — Afaan boottii filattan jijjiiruu',
-        '• /plans — Paakeejiiwwan qorannoo jiran ilaaluu',
-        '• /help — Gargaarsa guutuu ilaaluu',
+        '💞 Wal Hubachuu Caalaa.',
+        '',
+        'Gadii waan qorachuu ykn taphachuu barbaaddan filadhaa.',
       ].join('\n'),
     welcomeBack: (displayName: string) =>
       [
-        `Baga nagaan deebitan, ${displayName}! Pairly irratti duraan galmooftaniittu.`,
+        `👋 Baga nagaan deebitan, ${displayName}!`,
         '',
-        'Menuu Guddaa:',
-        'Ajajawwan Pairly hunda argachuuf qabduu Menu Telegram gara bitaa gadii jiru tuqaa, ykn asirraa jalqabaa:',
-        '• /new_assessment — Qorannoo walsimannaa haaraa uumuu',
-        '• /invitations — Affeerraa erguu, ilaaluu fi bulchuu',
-        '• /assessments — Qorannoo deebisuu fi buʼaa ilaaluu',
-        '• /profile — Piroofaayilii fi odeeffannoo AI keessan ilaaluu ykn haaromsuu',
-        '• /language — Afaan boottii filattan jijjiiruu',
-        '• /plans — Paakeejiiwwan qorannoo jiran ilaaluu',
-        '• /help — Gargaarsa guutuu ilaaluu',
+        'Pairly irratti duraan galmooftaniittu.',
+        '',
+        '💞 Wal Hubachuu Caalaa.',
+        '',
+        'Gadii waan qorachuu ykn taphachuu barbaaddan filadhaa.',
       ].join('\n'),
     helpText: [
       'Gargaarsa Pairly Bot',
@@ -1886,6 +1884,15 @@ const translations: Record<Language, BotMessages> = {
     soloAnswerStatusAnswered: 'Deebifameera',
     soloAnswerStatusSkipped: 'Irra Darbameera',
     soloAnswerStatusTimedOut: 'Yeroon Darbeera',
+    menuNewAssessment: '💑 Qorannoo Haaraa',
+    menuMyInvitations: '💌 Affeerraa Koo',
+    menuMyAssessments: '📊 Qorannoo Koo',
+    menuMyProfile: '👤 Piroofaayilii Koo',
+    menuChangeLanguage: '🌍 Afaan Jijjiiri',
+    menuPlansAndPackages: '🎁 Paakeejiiwwan',
+    menuHelp: '❓ Gargaarsa',
+    menuSoloGames: '🎮 Taphoota Kophaa',
+    menuPlayTogetherSoon: '👫 Waliin Taphadhaa (Dhiyootti)',
   },
   [Language.AMHARIC]: {
     languageName: 'አማርኛ',
@@ -1911,31 +1918,21 @@ const translations: Record<Language, BotMessages> = {
       `እንኳን በደህና ተመለሱ! ያልተጠናቀቀ ምዝገባ አለዎት። ከዚህ ደረጃ እንቀጥል፦ ${stepLabel}።`,
     registrationComplete: (displayName: string) =>
       [
-        `ምዝገባዎ በተሳካ ሁኔታ ተጠናቋል! ወደ Pairly እንኳን በደህና መጡ፣ ${displayName}።`,
+        `🎉 ምዝገባዎ በተሳካ ሁኔታ ተጠናቋል! ወደ Pairly እንኳን በደህና መጡ፣ ${displayName}።`,
         '',
-        'ዋና ሜኑ፦',
-        'ሁሉንም የPairly ትዕዛዞች ለማግኘት ከታች በግራ በኩል ያለውን የTelegram Menu ቁልፍ ይጫኑ ወይም ከእነዚህ ይጀምሩ፦',
-        '• /new_assessment — አዲስ የግምገማ ጥያቄ ለመፍጠር',
-        '• /invitations — ግብዣዎችን ለመላክ እና ለማስተዳደር',
-        '• /assessments — ግምገማዎችን ለመመለስ እና ውጤት ለማየት',
-        '• /profile — መገለጫዎን እና የAI መረጃዎን ለማየት እና ለማዘመን',
-        '• /language — የቦቱን ቋንቋ ለመቀየር',
-        '• /plans — የግምገማ ጥቅሎችን ለማየት',
-        '• /help — ሙሉ እገዛ ለማየት',
+        '💞 እርስ በርስ ይበልጥ ይተዋወቁ።',
+        '',
+        'ከታች መመልከት ወይም መጫወት የሚፈልጉትን ይምረጡ።',
       ].join('\n'),
     welcomeBack: (displayName: string) =>
       [
-        `እንኳን በደህና ተመለሱ፣ ${displayName}! ቀድመው በPairly ተመዝግበዋል።`,
+        `👋 እንኳን በደህና ተመለሱ፣ ${displayName}!`,
         '',
-        'ዋና ሜኑ፦',
-        'ሁሉንም የPairly ትዕዛዞች ለማግኘት ከታች በግራ በኩል ያለውን የTelegram Menu ቁልፍ ይጫኑ ወይም ከእነዚህ ይጀምሩ፦',
-        '• /new_assessment — አዲስ የግምገማ ጥያቄ ለመፍጠር',
-        '• /invitations — ግብዣዎችን ለመላክ እና ለማስተዳደር',
-        '• /assessments — ግምገማዎችን ለመመለስ እና ውጤት ለማየት',
-        '• /profile — መገለጫዎን እና የAI መረጃዎን ለማየት እና ለማዘመን',
-        '• /language — የቦቱን ቋንቋ ለመቀየር',
-        '• /plans — የግምገማ ጥቅሎችን ለማየት',
-        '• /help — ሙሉ እገዛ ለማየት',
+        'ቀድመው በPairly ተመዝግበዋል።',
+        '',
+        '💞 እርስ በርስ ይበልጥ ይተዋወቁ።',
+        '',
+        'ከታች መመልከት ወይም መጫወት የሚፈልጉትን ይምረጡ።',
       ].join('\n'),
     helpText: [
       'የPairly ቦት እገዛ',
@@ -2619,6 +2616,15 @@ const translations: Record<Language, BotMessages> = {
     soloAnswerStatusAnswered: 'ተመልሷል',
     soloAnswerStatusSkipped: 'ታልፏል',
     soloAnswerStatusTimedOut: 'ሰዓት አልፏል',
+    menuNewAssessment: '💑 አዲስ ግምገማ',
+    menuMyInvitations: '💌 ግብዣዎቼ',
+    menuMyAssessments: '📊 ግምገማዎቼ',
+    menuMyProfile: '👤 መገለጫዬ',
+    menuChangeLanguage: '🌍 ቋንቋ ቀይር',
+    menuPlansAndPackages: '🎁 ጥቅሎች እና ዕቅዶች',
+    menuHelp: '❓ እገዛ',
+    menuSoloGames: '🎮 የግል ጨዋታዎች',
+    menuPlayTogetherSoon: '👫 አብረው ይጫወቱ (በቅርቡ)',
   },
 };
 

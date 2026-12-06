@@ -116,6 +116,7 @@ import {
   handleStartQuickFireAction,
   handleStartWouldYouRatherAction,
 } from './soloGameHandlers';
+import { buildMainMenuKeyboard, resolveMainMenuAction } from './mainMenu';
 import { registrationService } from './registration.service';
 
 interface TelegramIdentity {
@@ -250,9 +251,7 @@ export async function handleStartCommand(ctx: Context): Promise<void> {
     }
     await ctx.reply(
       messages.welcomeBack(result.user.displayName),
-      Markup.inlineKeyboard([
-        [Markup.button.callback(messages.btnPlaySoloGames, 'solo:menu')],
-      ]),
+      buildMainMenuKeyboard(result.user.preferredLanguage),
     );
     return;
   }
@@ -339,7 +338,10 @@ export async function handleLanguageSelection(
       await ctx.reply(messages.accountInactiveNotice);
       return;
     }
-    await ctx.reply(messages.welcomeBack(state.user.displayName));
+    await ctx.reply(
+      messages.welcomeBack(state.user.displayName),
+      buildMainMenuKeyboard(state.user.preferredLanguage),
+    );
     return;
   }
 
@@ -383,7 +385,10 @@ export async function handleReligionSelection(
       await ctx.reply(messages.accountInactiveNotice);
       return;
     }
-    await ctx.reply(messages.welcomeBack(state.user.displayName));
+    await ctx.reply(
+      messages.welcomeBack(state.user.displayName),
+      buildMainMenuKeyboard(state.user.preferredLanguage),
+    );
     return;
   }
 
@@ -418,7 +423,10 @@ export async function handleGenderSelection(
       await ctx.reply(messages.accountInactiveNotice);
       return;
     }
-    await ctx.reply(messages.welcomeBack(state.user.displayName));
+    await ctx.reply(
+      messages.welcomeBack(state.user.displayName),
+      buildMainMenuKeyboard(state.user.preferredLanguage),
+    );
     return;
   }
 
@@ -434,6 +442,53 @@ export async function handleGenderSelection(
 
   const updated = await registrationService.setGender(identity.telegramId, gender);
   await promptForStep(ctx, updated);
+}
+
+async function dispatchMainMenuButton(
+  ctx: Context,
+  telegramId: bigint,
+  text: string,
+): Promise<boolean> {
+  const action = resolveMainMenuAction(text);
+  if (!action) {
+    return false;
+  }
+
+  clearBillingDraft(telegramId);
+  clearModerationDraft(telegramId);
+  clearInvitationDraft(telegramId);
+  clearProfileDraft(telegramId);
+  clearSoloGameDraft(telegramId);
+
+  switch (action) {
+    case 'NEW_ASSESSMENT':
+      await handleNewAssessmentCommand(ctx, telegramId);
+      return true;
+    case 'MY_INVITATIONS':
+      await handleInvitationsCommand(ctx, telegramId);
+      return true;
+    case 'MY_ASSESSMENTS':
+      await handleAssessmentsCommand(ctx, telegramId);
+      return true;
+    case 'MY_PROFILE':
+      await handleProfileCommand(ctx, telegramId);
+      return true;
+    case 'CHANGE_LANGUAGE':
+      await handleLanguageCommand(ctx, telegramId);
+      return true;
+    case 'PLANS_AND_PACKAGES':
+      await handlePlansCommand(ctx, telegramId);
+      return true;
+    case 'HELP':
+      await handleHelpCommand(ctx);
+      return true;
+    case 'SOLO_GAMES':
+      await handleSoloMenuCommand(ctx, telegramId);
+      return true;
+    case 'PLAY_TOGETHER_SOON':
+      await handlePlayTogetherComingSoonAction(ctx, telegramId);
+      return true;
+  }
 }
 
 export async function handleTextMessage(ctx: Context, text: string): Promise<void> {
@@ -465,6 +520,15 @@ export async function handleTextMessage(ctx: Context, text: string): Promise<voi
     }
 
     if (!trimmed.startsWith('/')) {
+      const handledByMainMenu = await dispatchMainMenuButton(
+        ctx,
+        identity.telegramId,
+        trimmed,
+      );
+      if (handledByMainMenu) {
+        return;
+      }
+
       const handledBySoloGame = await handleSoloGameTextInput(
         ctx,
         identity.telegramId,
@@ -573,9 +637,7 @@ export async function handleTextMessage(ctx: Context, text: string): Promise<voi
     const userMessages = getBotMessages(result.user.preferredLanguage);
     await ctx.reply(
       userMessages.registrationComplete(result.user.displayName),
-      Markup.inlineKeyboard([
-        [Markup.button.callback(userMessages.btnPlaySoloGames, 'solo:menu')],
-      ]),
+      buildMainMenuKeyboard(result.user.preferredLanguage),
     );
     return;
   }

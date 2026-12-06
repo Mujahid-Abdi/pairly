@@ -14,6 +14,7 @@ import {
 import { userService } from '../modules/users/user.service';
 import { AppError } from '../utils/AppError';
 import { getBotMessages, LANGUAGE_BUTTON_LABELS } from './i18n';
+import { buildMainMenuKeyboard } from './mainMenu';
 import {
   deleteBotSessionState,
   loadBotSessionState,
@@ -143,7 +144,10 @@ export async function handleSetLanguagePreferenceAction(
 
   await userService.updateUserProfile(user.id, { preferredLanguage: language });
   const newMessages = getBotMessages(language);
-  await ctx.reply(newMessages.languageUpdatedNotice(newMessages.languageName));
+  await ctx.reply(
+    newMessages.languageUpdatedNotice(newMessages.languageName),
+    buildMainMenuKeyboard(language),
+  );
 }
 
 export async function handleProfileCommand(

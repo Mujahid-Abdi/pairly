@@ -1,6 +1,8 @@
 import { Telegraf } from 'telegraf';
 import { env } from '../config/env';
 import { logger } from '../config/logger';
+import { registerBotHandlers } from './handlers';
+import { registerNotificationBot } from './notifications';
 
 const PLACEHOLDER_TOKENS = new Set([
   'your-telegram-bot-token',
@@ -13,7 +15,9 @@ let botInstance: Telegraf | null = null;
 /**
  * Returns true only when a non-placeholder Telegram bot token is provided.
  */
-export function isTelegramTokenConfigured(token: string | undefined = env.TELEGRAM_BOT_TOKEN): token is string {
+export function isTelegramTokenConfigured(
+  token: string | undefined = env.TELEGRAM_BOT_TOKEN,
+): token is string {
   if (!token) {
     return false;
   }
@@ -35,35 +39,52 @@ export function isTelegramTokenConfigured(token: string | undefined = env.TELEGR
 }
 
 /**
- * Creates a Telegraf bot instance with centralized error logging.
+ * Creates a Telegraf bot instance with centralized error logging and registered handlers.
  */
 export function createBot(token: string): Telegraf {
   const bot = new Telegraf(token);
 
   bot.catch((err, ctx) => {
     logger.error(
-      { err, updateType: ctx.updateType },
+      {
+        updateType: ctx.updateType,
+        errorMessage: err instanceof Error ? err.message : 'Unknown Telegraf error',
+      },
       'Unhandled error in Telegram bot update',
     );
   });
+
+  registerBotHandlers(bot);
 
   return bot;
 }
 
 /**
- * Starts Telegram bot polling only when a valid token is configured.
+ * Starts Telegram bot polling only when a valid token is configured,
+ * preventing duplicate bot initialization.
  */
-export function startBotPolling(token: string | undefined = env.TELEGRAM_BOT_TOKEN): Telegraf | null {
+export function startBotPolling(
+  token: string | undefined = env.TELEGRAM_BOT_TOKEN,
+): Telegraf | null {
   if (!isTelegramTokenConfigured(token)) {
     logger.info('Telegram bot token not configured; skipping polling startup');
     return null;
   }
 
+  if (botInstance) {
+    logger.warn('Telegram bot polling already initialized; skipping duplicate startup');
+    return botInstance;
+  }
+
   const bot = createBot(token);
   botInstance = bot;
+  registerNotificationBot(bot);
 
   bot.launch().catch((err: unknown) => {
-    logger.error({ err }, 'Telegram bot polling failed');
+    logger.error(
+      { errorMessage: err instanceof Error ? err.message : 'Launch failed' },
+      'Telegram bot polling failed',
+    );
   });
 
   logger.info('Telegram bot polling initialized');
@@ -80,5 +101,6 @@ export function stopBot(signal?: string): void {
 
   botInstance.stop(signal);
   botInstance = null;
+  registerNotificationBot(null);
   logger.info({ signal }, 'Telegram bot stopped');
 }

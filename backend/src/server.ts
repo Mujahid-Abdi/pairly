@@ -3,6 +3,7 @@ import { startBotPolling, stopBot } from './bot/bot';
 import { env } from './config/env';
 import { logger } from './config/logger';
 import { disconnectDatabase, prisma } from './database/prisma';
+import { startScheduledJobs, stopScheduledJobs } from './jobs/cron';
 
 // Ensure Prisma client module is initialized at startup (lazy DB connection).
 void prisma;
@@ -13,10 +14,12 @@ const server = app.listen(env.PORT, () => {
     'Pairly backend server listening',
   );
   startBotPolling();
+  startScheduledJobs();
 });
 
 async function shutdown(signal: string): Promise<void> {
   logger.info({ signal }, 'Received shutdown signal');
+  stopScheduledJobs();
   stopBot(signal);
 
   server.close(async (closeErr) => {

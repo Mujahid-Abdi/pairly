@@ -15,10 +15,21 @@ const swaggerOptions: swaggerJsdoc.Options = {
         description: 'Current server',
       },
     ],
+    components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+        },
+      },
+    },
   },
   apis: [
-    path.resolve(__dirname, '../app.ts'),
-    path.resolve(__dirname, '../app.js'),
+    path.resolve(__dirname, '../app.ts').replace(/\\/g, '/'),
+    path.resolve(__dirname, '../app.js').replace(/\\/g, '/'),
+    path.resolve(__dirname, '../modules/**/*.routes.ts').replace(/\\/g, '/'),
+    path.resolve(__dirname, '../modules/**/*.routes.js').replace(/\\/g, '/'),
   ],
 };
 

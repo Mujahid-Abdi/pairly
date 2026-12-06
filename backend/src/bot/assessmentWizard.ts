@@ -486,6 +486,12 @@ async function finalizeAssessmentCreation(
       ? [
           [
             Markup.button.callback(
+              messages.btnRegenerateQuestions,
+              `asmt_regen:${assessment.id}`,
+            ),
+          ],
+          [
+            Markup.button.callback(
               messages.btnSendUsernameInvitation,
               `inv_send_user:${assessment.id}`,
             ),
@@ -508,6 +514,94 @@ async function finalizeAssessmentCreation(
     ),
     Markup.inlineKeyboard(actionRows),
   );
+}
+
+/**
+ * Regenerates questions for an eligible DRAFT assessment without duplicating
+ * assessments, altering settings/allowances, or losing the active invitation UI.
+ */
+export async function handleRegenerateAssessmentAction(
+  ctx: Context,
+  telegramId: bigint,
+  assessmentId: string,
+): Promise<void> {
+  const user = await requireRegisteredUser(ctx, telegramId);
+  if (!user) {
+    return;
+  }
+
+  const messages = getBotMessages(user.preferredLanguage);
+  try {
+    const refreshed = await assessmentService.regenerateAssessmentQuestions(
+      assessmentId,
+      user.id,
+    );
+
+    const previewLines = refreshed.questions
+      .filter((q) => q.sourceType !== 'CUSTOM')
+      .slice(0, 5)
+      .map((q) => {
+        const snap = q.questionTranslationsSnapshot as Record<
+          string,
+          { text?: string }
+        >;
+        return (
+          snap[user.preferredLanguage]?.text ??
+          snap[Language.ENGLISH]?.text ??
+          'Question ready'
+        );
+      });
+
+    const hasBoundPartner = refreshed.participants.some(
+      (p) => p.role === 'INVITED',
+    );
+    const buttons = [
+      [
+        Markup.button.callback(
+          messages.btnRegenerateQuestions,
+          `asmt_regen:${refreshed.id}`,
+        ),
+      ],
+      ...(hasBoundPartner
+        ? [
+            [
+              Markup.button.callback(
+                messages.btnSendUsernameInvitation,
+                `inv_send_user:${refreshed.id}`,
+              ),
+            ],
+          ]
+        : []),
+      [
+        Markup.button.callback(
+          messages.btnCreateShareableLink,
+          `inv_send_link:${refreshed.id}`,
+        ),
+      ],
+    ];
+
+    await ctx.reply(
+      messages.questionsRegeneratedSummary(
+        refreshed.questionCount,
+        previewLines,
+      ),
+      Markup.inlineKeyboard(buttons),
+    );
+  } catch (err) {
+    if (
+      err instanceof AppError &&
+      (err.statusCode === 400 ||
+        err.statusCode === 403 ||
+        err.statusCode === 404 ||
+        err.statusCode === 409 ||
+        err.statusCode === 502 ||
+        err.statusCode === 503)
+    ) {
+      await ctx.reply(mapTranslationErrorMessage(err, user.preferredLanguage));
+      return;
+    }
+    throw err;
+  }
 }
 
 export async function handleNewAssessmentCommand(

@@ -242,3 +242,18 @@ export async function useTemplate(req: Request, res: Response): Promise<void> {
   });
   res.status(201).json({ status: 'ok', data: { assessment } });
 }
+
+export async function regenerateAssessmentQuestions(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  if (!req.participantUser) {
+    throw new AppError('Telegram participant authentication required', 401);
+  }
+  const { id } = assessmentIdParamSchema.parse(req.params);
+  const assessment = await assessmentService.regenerateAssessmentQuestions(
+    id,
+    req.participantUser.id,
+  );
+  res.status(200).json({ status: 'ok', data: { assessment } });
+}

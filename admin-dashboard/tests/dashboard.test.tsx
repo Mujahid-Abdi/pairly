@@ -381,4 +381,93 @@ describe('Admin Dashboard Role Gating, Scoring Regression & AI Console', () => {
       screen.getByRole('button', { name: /Sanitize & Promote to Shared Bank/i }),
     ).toBeInTheDocument();
   });
+
+  it('renders multi-model OpenRouter pool, health telemetry, and RBAC guards on AiGenerationPage', async () => {
+    authState.admin = {
+      id: 'super-1',
+      supabaseAuthId: 'sb-super-1',
+      email: 'super@pairly.app',
+      displayName: 'Super Admin',
+      role: 'SUPER_ADMIN',
+      permissions: ['admin:read', 'questions:manage', 'scoring:manage'],
+      isActive: true,
+    };
+
+    apiRequestMock.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/ai/config') {
+        return {
+          config: {
+            enabled: true,
+            model: 'google/gemma-4-31b-it:free',
+            preferredModels: ['google/gemma-4-31b-it:free', 'openrouter/free'],
+            disabledModels: [],
+            autoFallback: true,
+            timeoutMs: 25000,
+            maxRetries: 4,
+            systemInstructions: 'Be fun and imaginative',
+            restrictions: 'Respectful',
+            defaultOptionsCount: 4,
+            hasApiKey: true,
+            apiKeyPreview: 'sk-or-••••1111',
+            usingEnvFallback: false,
+            updatedAt: null,
+            models: [
+              {
+                id: 'google/gemma-4-31b-it:free',
+                name: 'Google: Gemma 4 31B (free)',
+                contextLength: 262144,
+                supportsResponseFormat: true,
+                isCurated: true,
+                isFree: true,
+                isRouter: false,
+                priorityOrder: 1,
+                enabled: true,
+                inCooldown: false,
+                health: {
+                  successCount: 5,
+                  failureCount: 0,
+                  consecutiveFailures: 0,
+                  lastSuccessAt: '2026-12-06T00:00:00Z',
+                  lastFailureAt: null,
+                  lastError: null,
+                  lastFailureCategory: null,
+                  cooldownUntil: null,
+                  avgLatencyMs: 900,
+                  lastVerifiedAt: null,
+                  lastVerifiedOk: true,
+                },
+              },
+            ],
+            stats: {
+              totalAttempts: 6,
+              totalSuccesses: 5,
+              totalFailures: 1,
+              fallbackSwitches: 1,
+              lastSuccessfulModel: 'google/gemma-4-31b-it:free',
+              lastRunAt: '2026-12-06T00:00:00Z',
+              recentFailureCategories: { RATE_LIMIT_429: 1 },
+            },
+          },
+        };
+      }
+      if (path.startsWith('/api/v1/ai/questions')) {
+        return { questions: [] };
+      }
+      return {};
+    });
+
+    render(<AiGenerationPage />);
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByText('google/gemma-4-31b-it:free').length,
+      ).toBeGreaterThan(0);
+    });
+    expect(
+      screen.getByRole('button', { name: /Refresh Free Model Catalogue/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Test' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Disable' })).toBeInTheDocument();
+    expect(screen.getByText('Auto-Fallbacks')).toBeInTheDocument();
+  });
 });

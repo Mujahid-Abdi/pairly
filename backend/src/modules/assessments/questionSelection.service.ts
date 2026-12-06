@@ -221,6 +221,7 @@ export const questionSelectionService = {
     requiredLanguages: Language[];
     assessmentType?: AssessmentType;
     categoryIds?: string[];
+    excludeQuestionIds?: string[];
     randomFraction?: () => number;
   }): Promise<SelectedStandardQuestion[]> {
     const db = params.db ?? prisma;
@@ -232,6 +233,7 @@ export const questionSelectionService = {
       requiredLanguages,
       assessmentType,
       categoryIds,
+      excludeQuestionIds = [],
       randomFraction = defaultRandomFraction,
     } = params;
 
@@ -325,18 +327,41 @@ export const questionSelectionService = {
       );
     }
 
+    const excludedSet = new Set(excludeQuestionIds);
+    const unseenEligible =
+      excludedSet.size > 0
+        ? eligible.filter((entry) => !excludedSet.has(entry.item.id))
+        : eligible;
+
+    const samplingPool =
+      unseenEligible.length >= questionCount ? unseenEligible : eligible;
+
     const overridePercent = await assessmentSettingsService.getReligionProportionOverride(
       religionCombinationCode,
       db,
     );
     const targetSpecificPercent = overridePercent ?? combinationQuestionProportion;
 
-    const specificPool = eligible.filter((e) => e.isSpecific);
-    const universalPool = eligible.filter((e) => !e.isSpecific);
+    const specificPool = samplingPool.filter((e) => e.isSpecific);
+    const universalPool = samplingPool.filter((e) => !e.isSpecific);
 
     let chosen: CandidateQuestionRecord[];
 
     if (
+      unseenEligible.length > 0 &&
+      unseenEligible.length < questionCount
+    ) {
+      // Take all unseen questions first, then top up from remaining eligible without duplicates
+      const pickedUnseen = unseenEligible.map((e) => e.item);
+      const pickedIds = new Set(pickedUnseen.map((q) => q.id));
+      const remainingPool = eligible.filter((e) => !pickedIds.has(e.item.id));
+      const topUp = weightedSampleWithoutReplacement(
+        remainingPool,
+        questionCount - pickedUnseen.length,
+        randomFraction,
+      );
+      chosen = [...pickedUnseen, ...topUp];
+    } else if (
       specificPool.length > 0 &&
       universalPool.length > 0 &&
       targetSpecificPercent > 0 &&
@@ -368,7 +393,7 @@ export const questionSelectionService = {
 
       if (chosen.length < questionCount) {
         const chosenIds = new Set(chosen.map((q) => q.id));
-        const leftover = eligible.filter((e) => !chosenIds.has(e.item.id));
+        const leftover = samplingPool.filter((e) => !chosenIds.has(e.item.id));
         const topUp = weightedSampleWithoutReplacement(
           leftover,
           questionCount - chosen.length,
@@ -378,7 +403,7 @@ export const questionSelectionService = {
       }
     } else {
       chosen = weightedSampleWithoutReplacement(
-        eligible,
+        samplingPool,
         questionCount,
         randomFraction,
       );

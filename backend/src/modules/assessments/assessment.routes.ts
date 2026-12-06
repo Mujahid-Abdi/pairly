@@ -23,6 +23,7 @@ import {
   listAssessments,
   listAssessmentsAdmin,
   listTemplates,
+  regenerateAssessmentQuestions,
   updateCustomQuestionScoringConfig,
   updateCustomQuestionWeightConfig,
   updateQuestionQuantitiesConfig,
@@ -449,6 +450,12 @@ assessmentRouter.post(
  *       409:
  *         description: Duplicate answer submission or assessment not active
  */
+assessmentRouter.post(
+  '/:id/regenerate',
+  authenticateTelegramParticipant,
+  asyncHandler(regenerateAssessmentQuestions),
+);
+
 assessmentRouter.post(
   '/:id/answers',
   authenticateTelegramParticipant,

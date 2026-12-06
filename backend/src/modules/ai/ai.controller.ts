@@ -10,6 +10,7 @@ import {
   personalizedQuestionIdParamSchema,
   promotePersonalizedQuestionSchema,
   rejectAiGeneratedQuestionSchema,
+  testAiModelSchema,
   updateAiConfigSchema,
 } from './ai.validation';
 
@@ -31,6 +32,31 @@ export async function updateAiConfig(req: Request, res: Response): Promise<void>
   const input = updateAiConfigSchema.parse(req.body);
   const config = await aiService.updateConfig(actor, input, req.ip);
   res.status(200).json({ status: 'ok', data: { config } });
+}
+
+export async function getAiModelsOverview(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const actor = requireAdminActor(req);
+  const overview = await aiService.getModelsOverview(actor);
+  res.status(200).json({ status: 'ok', data: overview });
+}
+
+export async function refreshAiModels(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  const actor = requireAdminActor(req);
+  const result = await aiService.refreshModelCatalogue(actor, req.ip);
+  res.status(200).json({ status: 'ok', data: result });
+}
+
+export async function testAiModel(req: Request, res: Response): Promise<void> {
+  const actor = requireAdminActor(req);
+  const { model } = testAiModelSchema.parse(req.body);
+  const result = await aiService.testModel(actor, model);
+  res.status(200).json({ status: 'ok', data: { result } });
 }
 
 export async function generateAiBatch(req: Request, res: Response): Promise<void> {

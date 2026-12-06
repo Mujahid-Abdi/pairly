@@ -224,6 +224,12 @@ export async function handleInvitationsCommand(
           ? [
               [
                 Markup.button.callback(
+                  messages.btnRegenerateQuestions,
+                  `asmt_regen:${draft.id}`,
+                ),
+              ],
+              [
+                Markup.button.callback(
                   messages.btnSendUsernameInvitation,
                   `inv_send_user:${draft.id}`,
                 ),

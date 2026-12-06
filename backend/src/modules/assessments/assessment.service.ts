@@ -416,6 +416,8 @@ export async function generateAndSnapshotPersonalizedQuestionsInTx(
     customInstructions: string | null;
     startingDisplayOrder?: number;
     blockOnProhibitedTerms?: boolean;
+    avoidQuestions?: string[];
+    regenerationAttempt?: number;
     fetchImpl?: Parameters<
       typeof aiService.generatePersonalizedAssessmentBatch
     >[0]['fetchImpl'];
@@ -478,6 +480,8 @@ export async function generateAndSnapshotPersonalizedQuestionsInTx(
     selectedCategories: params.selectedCategories,
     count: params.questionCount,
     customInstructions: params.customInstructions,
+    avoidQuestions: params.avoidQuestions,
+    regenerationAttempt: params.regenerationAttempt,
     creatorProfile,
     partnerProfile,
     fetchImpl: params.fetchImpl,
@@ -626,6 +630,7 @@ export async function selectAndSnapshotStandardQuestionsInTx(
     requiredLanguages: Language[];
     assessmentType?: AssessmentType;
     categoryIds?: string[];
+    excludeQuestionIds?: string[];
     startingDisplayOrder?: number;
     randomFraction?: () => number;
   },
@@ -640,6 +645,7 @@ export async function selectAndSnapshotStandardQuestionsInTx(
       requiredLanguages: params.requiredLanguages,
       assessmentType: params.assessmentType,
       categoryIds: params.categoryIds,
+      excludeQuestionIds: params.excludeQuestionIds,
       randomFraction: params.randomFraction,
     });
 
@@ -1289,6 +1295,482 @@ export const assessmentService = {
     return generationMode === AssessmentGenerationMode.PERSONALIZED_AI
       ? prisma.$transaction(runTx, { timeout: 60000 })
       : prisma.$transaction(runTx);
+  },
+
+  /**
+   * Regenerates fresh non-custom questions for an eligible DRAFT assessment before
+   * acceptance or answer submission, preserving configuration, scoring rules,
+   * custom questions, and allowances without duplicating assessment records.
+   */
+  async regenerateAssessmentQuestions(
+    assessmentId: string,
+    creatorUserId: string,
+    randomFraction?: () => number,
+    fetchImpl?: Parameters<
+      typeof aiService.generatePersonalizedAssessmentBatch
+    >[0]['fetchImpl'],
+  ): Promise<AssessmentDetailDto> {
+    const existing = await prisma.assessment.findUnique({
+      where: { id: assessmentId },
+      include: assessmentInclude,
+    });
+
+    if (!existing || existing.deletedAt !== null) {
+      throw new AppError('Assessment not found', 404);
+    }
+
+    if (existing.creatorId !== creatorUserId) {
+      throw new AppError(
+        'Only the assessment creator can regenerate questions',
+        403,
+      );
+    }
+
+    if (existing.status !== AssessmentStatus.DRAFT) {
+      throw new AppError(
+        'Questions can only be regenerated while the assessment is in DRAFT status',
+        409,
+        { code: 'REGENERATION_NOT_ELIGIBLE' },
+      );
+    }
+
+    const answerRepo = (prisma as typeof prisma).assessmentAnswer;
+    if (answerRepo && typeof answerRepo.count === 'function') {
+      const submittedCount = await answerRepo.count({
+        where: { assessmentId },
+      });
+      if (submittedCount > 0) {
+        throw new AppError(
+          'Cannot regenerate questions after answers have been submitted',
+          409,
+          { code: 'ANSWERS_ALREADY_SUBMITTED' },
+        );
+      }
+    }
+
+    const invitedParticipant = existing.participants.find(
+      (p) => p.role === ParticipantRole.INVITED,
+    );
+    const creatorParticipant = existing.participants.find(
+      (p) => p.role === ParticipantRole.CREATOR,
+    );
+
+    if (!creatorParticipant) {
+      throw new AppError('Creator participant record missing', 500);
+    }
+
+    if (!invitedParticipant || !existing.religionCombination) {
+      throw new AppError(
+        'Shareable-link assessments generate fresh questions automatically when your partner joins',
+        400,
+        { code: 'PARTNER_NOT_BOUND_YET' },
+      );
+    }
+
+    // Collect existing questions on this assessment + recent creator assessments to prevent repetition
+    const avoidQuestionTexts: string[] = [];
+    const excludeStandardQuestionIds: string[] = [];
+    for (const aq of existing.questions) {
+      if (aq.sourceType === AssessmentQuestionSource.CUSTOM) {
+        continue;
+      }
+      if (aq.standardQuestionId) {
+        excludeStandardQuestionIds.push(aq.standardQuestionId);
+      }
+      const snapshot = aq.questionTranslationsSnapshot as Record<
+        string,
+        { text?: string }
+      > | null;
+      const enText = snapshot?.[Language.ENGLISH]?.text?.trim();
+      if (enText) {
+        avoidQuestionTexts.push(enText);
+      }
+    }
+
+    const aqRepo = (prisma as typeof prisma).assessmentQuestion;
+    if (aqRepo && typeof aqRepo.findMany === 'function') {
+      try {
+        const recentAqs = await aqRepo.findMany({
+          where: {
+            assessment: {
+              creatorId: creatorUserId,
+              deletedAt: null,
+            },
+            sourceType: {
+              not: AssessmentQuestionSource.CUSTOM,
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 25,
+          select: {
+            standardQuestionId: true,
+            questionTranslationsSnapshot: true,
+          },
+        });
+        for (const row of recentAqs) {
+          if (
+            row.standardQuestionId &&
+            !excludeStandardQuestionIds.includes(row.standardQuestionId)
+          ) {
+            excludeStandardQuestionIds.push(row.standardQuestionId);
+          }
+          const snap = row.questionTranslationsSnapshot as Record<
+            string,
+            { text?: string }
+          > | null;
+          const en = snap?.[Language.ENGLISH]?.text?.trim();
+          if (en && !avoidQuestionTexts.includes(en)) {
+            avoidQuestionTexts.push(en);
+          }
+        }
+      } catch {
+        // Recent-history de-duplication is best-effort for minimal test stubs
+      }
+    }
+
+    let regenerationAttempt = 1;
+    const batchRepo = (prisma as typeof prisma).aiGenerationBatch;
+    if (batchRepo && typeof batchRepo.count === 'function') {
+      try {
+        regenerationAttempt =
+          (await batchRepo.count({ where: { assessmentId } })) + 1;
+      } catch {
+        regenerationAttempt = 1;
+      }
+    }
+
+    const generationMode =
+      (existing as { generationMode?: AssessmentGenerationMode }).generationMode ??
+      AssessmentGenerationMode.PREGENERATED;
+
+    const selectedCategoryIds = Array.isArray(existing.selectedCategories)
+      ? existing.selectedCategories.map((sc) => sc.categoryId)
+      : [];
+
+    if (generationMode === AssessmentGenerationMode.PERSONALIZED_AI) {
+      const selectedCategories = await validateAndLoadCategoriesInTx(
+        prisma,
+        selectedCategoryIds,
+        true,
+      );
+
+      const profileRepo = (prisma as typeof prisma).userProfile;
+      if (!profileRepo || typeof profileRepo.findUnique !== 'function') {
+        throw new AppError('User profile repository is unavailable', 503);
+      }
+
+      const creatorProfile = await profileRepo.findUnique({
+        where: { userId: existing.creatorId },
+        select: {
+          isCompleted: true,
+          personalSummary: true,
+          personalityTraits: true,
+          valuesAndPriorities: true,
+          relationshipExpectations: true,
+        },
+      });
+      if (!creatorProfile?.isCompleted) {
+        throw new AppError(
+          'Please complete and save your profile before creating this assessment',
+          400,
+          { code: 'CREATOR_PROFILE_INCOMPLETE' },
+        );
+      }
+
+      let partnerProfile: {
+        isCompleted: boolean;
+        personalSummary: string | null;
+        personalityTraits: string | null;
+        valuesAndPriorities: string | null;
+        relationshipExpectations: string | null;
+      } | null = null;
+
+      if (existing.assessmentType !== AssessmentType.GETTING_TO_KNOW_EACH_OTHER) {
+        partnerProfile = await profileRepo.findUnique({
+          where: { userId: invitedParticipant.userId },
+          select: {
+            isCompleted: true,
+            personalSummary: true,
+            personalityTraits: true,
+            valuesAndPriorities: true,
+            relationshipExpectations: true,
+          },
+        });
+        if (!partnerProfile?.isCompleted) {
+          throw new AppError(
+            'Your partner must complete their saved profile before creating this assessment',
+            400,
+            { code: 'PARTNER_PROFILE_INCOMPLETE' },
+          );
+        }
+      }
+
+      // Generate & validate OUTSIDE the DB write transaction so existing questions are untouched on AI errors
+      const batchResult = await aiService.generatePersonalizedAssessmentBatch({
+        assessmentType: existing.assessmentType,
+        religionCombinationCode: existing.religionCombination.code,
+        selectedCategories,
+        count: existing.questionCount,
+        customInstructions: existing.customInstructions ?? null,
+        avoidQuestions: avoidQuestionTexts,
+        regenerationAttempt,
+        creatorProfile,
+        partnerProfile,
+        fetchImpl,
+      });
+
+      return prisma.$transaction(
+        async (tx) => {
+          const fresh = await tx.assessment.findUnique({
+            where: { id: assessmentId },
+            select: { status: true, deletedAt: true },
+          });
+          if (
+            !fresh ||
+            fresh.deletedAt !== null ||
+            fresh.status !== AssessmentStatus.DRAFT
+          ) {
+            throw new AppError(
+              'Questions can only be regenerated while the assessment is in DRAFT status',
+              409,
+              { code: 'REGENERATION_NOT_ELIGIBLE' },
+            );
+          }
+
+          await tx.assessmentQuestion.deleteMany({
+            where: {
+              assessmentId,
+              sourceType: {
+                in: [
+                  AssessmentQuestionSource.STANDARD,
+                  AssessmentQuestionSource.PERSONALIZED_AI,
+                ],
+              },
+            },
+          });
+
+          const pqRepo = (tx as typeof prisma).personalizedQuestion;
+          if (pqRepo && typeof pqRepo.deleteMany === 'function') {
+            await pqRepo.deleteMany({
+              where: {
+                assessmentId,
+                promotedQuestionId: null,
+              },
+            });
+          }
+
+          const txBatchRepo = (tx as typeof prisma).aiGenerationBatch;
+          if (txBatchRepo && typeof txBatchRepo.create === 'function') {
+            await txBatchRepo.create({
+              data: {
+                target: AiGenerationTarget.ASSESSMENT_TAILORED,
+                assessmentType: existing.assessmentType,
+                religionCombinationCode: existing.religionCombination!.code,
+                assessmentId,
+                requestedByUserId: creatorUserId,
+                model: batchResult.model,
+                requestedCount: existing.questionCount,
+                promptInstructions: batchResult.promptInstructions,
+                rawResponseSummary: batchResult.usageSummary,
+                status: 'COMPLETED',
+              },
+            });
+          }
+
+          let displayOrder = 1;
+          for (const candidate of batchResult.candidates) {
+            const textsToScreen: Array<{
+              text: string;
+              language?: Language | null;
+            }> = [];
+            for (const lang of [
+              Language.ENGLISH,
+              Language.AFAN_OROMO,
+              Language.AMHARIC,
+            ] as const) {
+              textsToScreen.push({
+                text: candidate.translationsJson[lang].text,
+                language: lang,
+              });
+              for (const opt of candidate.optionsJson) {
+                textsToScreen.push({
+                  text: opt.translations[lang].label,
+                  language: lang,
+                });
+              }
+            }
+
+            const matchedTerms =
+              await moderationService.findMatchingProhibitedTermsInTx(
+                tx,
+                textsToScreen,
+              );
+
+            const moderationStatus =
+              matchedTerms.length > 0
+                ? CustomQuestionModerationStatus.PENDING
+                : CustomQuestionModerationStatus.APPROVED;
+
+            const sortedOptions = [...candidate.optionsJson].sort(
+              (a, b) => a.displayOrder - b.displayOrder,
+            );
+
+            const createdPq = await tx.personalizedQuestion.create({
+              data: {
+                assessmentId,
+                creatorId: creatorUserId,
+                categoryId: candidate.categoryId,
+                assessmentType: existing.assessmentType,
+                religionCombinationCode: existing.religionCombination!.code,
+                translationsJson:
+                  candidate.translationsJson as unknown as Prisma.InputJsonValue,
+                rationale: candidate.rationale,
+                moderationStatus,
+                ...(matchedTerms.length > 0
+                  ? {
+                      prohibitedTermMatches:
+                        matchedTerms as unknown as Prisma.InputJsonValue,
+                    }
+                  : {}),
+                options: {
+                  create: sortedOptions.map((opt) => ({
+                    optionKey: opt.optionKey,
+                    displayOrder: opt.displayOrder,
+                    translationsJson:
+                      opt.translations as unknown as Prisma.InputJsonValue,
+                  })),
+                },
+              },
+              include: {
+                options: {
+                  orderBy: { displayOrder: 'asc' },
+                },
+              },
+            });
+
+            const scoringSnapshot =
+              customScoringService.validateAndBuildSnapshotForOptions(
+                createdPq.options.map((o) => ({
+                  id: o.id,
+                  displayOrder: o.displayOrder,
+                })),
+                batchResult.scoringConfig,
+              );
+
+            const answerOptionsSnapshot = createdPq.options.map((o) => {
+              const translations = o.translationsJson as Record<
+                string,
+                { label: string }
+              >;
+              return {
+                id: o.id,
+                optionKey: o.optionKey,
+                displayOrder: o.displayOrder,
+                optionText: translations[Language.ENGLISH]?.label ?? o.optionKey,
+                translations,
+              };
+            });
+
+            await tx.assessmentQuestion.create({
+              data: {
+                assessmentId,
+                sourceType: AssessmentQuestionSource.PERSONALIZED_AI,
+                personalizedQuestionId: createdPq.id,
+                displayOrder: displayOrder++,
+                importanceWeightSnapshot: new Prisma.Decimal(
+                  batchResult.defaultWeight,
+                ),
+                questionTranslationsSnapshot:
+                  candidate.translationsJson as unknown as Prisma.InputJsonValue,
+                answerOptionsSnapshot:
+                  answerOptionsSnapshot as unknown as Prisma.InputJsonValue,
+                scoringRulesSnapshot:
+                  scoringSnapshot as unknown as Prisma.InputJsonValue,
+              },
+            });
+          }
+
+          const refreshed = await tx.assessment.findUnique({
+            where: { id: assessmentId },
+            include: assessmentInclude,
+          });
+          if (!refreshed) {
+            throw new AppError('Failed to load regenerated assessment', 500);
+          }
+          return toAssessmentDetailDto(refreshed);
+        },
+        { timeout: 60000 },
+      );
+    }
+
+    // PREGENERATED regeneration
+    const requiredLanguages = Array.from(
+      new Set([
+        creatorParticipant.languageSnapshot,
+        invitedParticipant.languageSnapshot,
+      ]),
+    );
+
+    return prisma.$transaction(async (tx) => {
+      const fresh = await tx.assessment.findUnique({
+        where: { id: assessmentId },
+        select: { status: true, deletedAt: true },
+      });
+      if (
+        !fresh ||
+        fresh.deletedAt !== null ||
+        fresh.status !== AssessmentStatus.DRAFT
+      ) {
+        throw new AppError(
+          'Questions can only be regenerated while the assessment is in DRAFT status',
+          409,
+          { code: 'REGENERATION_NOT_ELIGIBLE' },
+        );
+      }
+
+      if (selectedCategoryIds.length > 0) {
+        await validateAndLoadCategoriesInTx(tx, selectedCategoryIds, true);
+      }
+
+      await tx.assessmentQuestion.deleteMany({
+        where: {
+          assessmentId,
+          sourceType: {
+            in: [
+              AssessmentQuestionSource.STANDARD,
+              AssessmentQuestionSource.PERSONALIZED_AI,
+            ],
+          },
+        },
+      });
+
+      await selectAndSnapshotStandardQuestionsInTx(tx, {
+        assessmentId,
+        religionCombinationId: existing.religionCombination!.id,
+        religionCombinationCode: existing.religionCombination!.code,
+        combinationQuestionProportion: Number(
+          existing.religionCombination!.questionProportion,
+        ),
+        questionCount: existing.questionCount,
+        requiredLanguages,
+        assessmentType: existing.assessmentType,
+        ...(selectedCategoryIds.length > 0
+          ? { categoryIds: selectedCategoryIds }
+          : {}),
+        excludeQuestionIds: excludeStandardQuestionIds,
+        startingDisplayOrder: 1,
+        randomFraction,
+      });
+
+      const refreshed = await tx.assessment.findUnique({
+        where: { id: assessmentId },
+        include: assessmentInclude,
+      });
+      if (!refreshed) {
+        throw new AppError('Failed to load regenerated assessment', 500);
+      }
+      return toAssessmentDetailDto(refreshed);
+    });
   },
 
   /**

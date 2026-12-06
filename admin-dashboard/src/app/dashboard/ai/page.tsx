@@ -7,9 +7,52 @@ import { useAdminAuth } from '@/lib/auth-context';
 
 type LanguageKey = 'ENGLISH' | 'AFAN_OROMO' | 'AMHARIC';
 
+interface AiModelHealthDto {
+  successCount: number;
+  failureCount: number;
+  consecutiveFailures: number;
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
+  lastError: string | null;
+  lastFailureCategory: string | null;
+  cooldownUntil: string | null;
+  avgLatencyMs: number | null;
+  lastVerifiedAt: string | null;
+  lastVerifiedOk: boolean | null;
+}
+
+interface AiModelStatusDto {
+  id: string;
+  name: string;
+  contextLength: number | null;
+  supportsResponseFormat: boolean;
+  isCurated: boolean;
+  isFree: boolean;
+  isRouter: boolean;
+  priorityOrder: number;
+  enabled: boolean;
+  inCooldown: boolean;
+  health: AiModelHealthDto;
+}
+
+interface AiGenerationStatsDto {
+  totalAttempts: number;
+  totalSuccesses: number;
+  totalFailures: number;
+  fallbackSwitches: number;
+  lastSuccessfulModel: string | null;
+  lastRunAt: string | null;
+  recentFailureCategories: Record<string, number>;
+}
+
 interface AiConfigDto {
   enabled: boolean;
   model: string;
+  preferredModels?: string[];
+  disabledModels?: string[];
+  autoFallback?: boolean;
+  timeoutMs?: number;
+  maxRetries?: number;
   systemInstructions: string;
   restrictions: string;
   defaultOptionsCount: number;
@@ -17,6 +60,9 @@ interface AiConfigDto {
   apiKeyPreview: string | null;
   usingEnvFallback: boolean;
   updatedAt: string | null;
+  lastCatalogueRefreshAt?: string | null;
+  models?: AiModelStatusDto[];
+  stats?: AiGenerationStatsDto;
 }
 
 interface AiOptionItem {
@@ -90,7 +136,24 @@ export default function AiGenerationPage() {
 
   // Admin OpenRouter configuration form
   const [enabled, setEnabled] = useState(false);
-  const [model, setModel] = useState('openai/gpt-4o-mini');
+  const [model, setModel] = useState('particle-ai/particle-1:free');
+  const [preferredModels, setPreferredModels] = useState<string[]>([]);
+  const [disabledModels, setDisabledModels] = useState<string[]>([]);
+  const [autoFallback, setAutoFallback] = useState(true);
+  const [timeoutMs, setTimeoutMs] = useState('35000');
+  const [maxRetries, setMaxRetries] = useState('4');
+  const [models, setModels] = useState<AiModelStatusDto[]>([]);
+  const [stats, setStats] = useState<AiGenerationStatsDto | null>(null);
+  const [refreshingModels, setRefreshingModels] = useState(false);
+  const [testingModelId, setTestingModelId] = useState<string | null>(null);
+  const [modelTestResult, setModelTestResult] = useState<{
+    model: string;
+    ok: boolean;
+    durationMs: number;
+    failureCategory?: string;
+    errorMessage?: string;
+    sampleQuestionEn?: string;
+  } | null>(null);
   const [systemInstructions, setSystemInstructions] = useState('');
   const [restrictions, setRestrictions] = useState('');
   const [defaultOptionsCount, setDefaultOptionsCount] = useState('4');
@@ -156,6 +219,21 @@ export default function AiGenerationPage() {
       setConfig(cfgRes.config);
       setEnabled(cfgRes.config.enabled);
       setModel(cfgRes.config.model);
+      setPreferredModels(
+        Array.isArray(cfgRes.config.preferredModels)
+          ? cfgRes.config.preferredModels
+          : [cfgRes.config.model],
+      );
+      setDisabledModels(
+        Array.isArray(cfgRes.config.disabledModels)
+          ? cfgRes.config.disabledModels
+          : [],
+      );
+      setAutoFallback(cfgRes.config.autoFallback ?? true);
+      setTimeoutMs(String(cfgRes.config.timeoutMs ?? 25000));
+      setMaxRetries(String(cfgRes.config.maxRetries ?? 4));
+      setModels(Array.isArray(cfgRes.config.models) ? cfgRes.config.models : []);
+      setStats(cfgRes.config.stats ?? null);
       setSystemInstructions(cfgRes.config.systemInstructions);
       setRestrictions(cfgRes.config.restrictions);
       setDefaultOptionsCount(String(cfgRes.config.defaultOptionsCount));
@@ -180,11 +258,18 @@ export default function AiGenerationPage() {
     setFeedback(null);
     setError(null);
     try {
+      const nextPreferred =
+        preferredModels.length > 0 ? preferredModels : [model.trim()];
       const res = await apiRequest<{ config: AiConfigDto }>('/api/v1/ai/config', {
         method: 'PUT',
         body: {
           enabled,
           model: model.trim(),
+          preferredModels: nextPreferred,
+          disabledModels,
+          autoFallback,
+          timeoutMs: Number(timeoutMs) || 25000,
+          maxRetries: Number(maxRetries) || 4,
           systemInstructions: systemInstructions.trim(),
           restrictions: restrictions.trim(),
           defaultOptionsCount: Number(defaultOptionsCount) || 4,
@@ -196,9 +281,121 @@ export default function AiGenerationPage() {
       setConfig(res.config);
       setOpenRouterApiKey('');
       setFeedback('OpenRouter AI configuration updated securely.');
+      await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save AI configuration');
     }
+  };
+
+  const handleRefreshCatalogue = async () => {
+    setFeedback(null);
+    setError(null);
+    setRefreshingModels(true);
+    try {
+      const res = await apiRequest<{
+        discoveredCount: number;
+        models: AiModelStatusDto[];
+      }>('/api/v1/ai/models/refresh', {
+        method: 'POST',
+      });
+      setModels(Array.isArray(res.models) ? res.models : []);
+      setFeedback(
+        `Refreshed OpenRouter catalogue (${res.discoveredCount} eligible free text-generation models discovered).`,
+      );
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Model catalogue refresh failed');
+    } finally {
+      setRefreshingModels(false);
+    }
+  };
+
+  const handleTestModel = async (targetModelId: string) => {
+    setFeedback(null);
+    setError(null);
+    setTestingModelId(targetModelId);
+    setModelTestResult(null);
+    try {
+      const res = await apiRequest<{
+        result: {
+          model: string;
+          ok: boolean;
+          durationMs: number;
+          failureCategory?: string;
+          errorMessage?: string;
+          sampleQuestionEn?: string;
+        };
+      }>('/api/v1/ai/models/test', {
+        method: 'POST',
+        body: { model: targetModelId },
+      });
+      setModelTestResult(res.result);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Model test failed');
+    } finally {
+      setTestingModelId(null);
+    }
+  };
+
+  const handleSaveModelPreferences = async (
+    nextPreferred: string[],
+    nextDisabled: string[],
+  ) => {
+    if (!isSuperAdmin) return;
+    setFeedback(null);
+    setError(null);
+    try {
+      const nextPrimary = nextPreferred.find((m) => !nextDisabled.includes(m)) ?? nextPreferred[0] ?? model;
+      const res = await apiRequest<{ config: AiConfigDto }>('/api/v1/ai/config', {
+        method: 'PUT',
+        body: {
+          model: nextPrimary,
+          preferredModels: nextPreferred,
+          disabledModels: nextDisabled,
+        },
+      });
+      setConfig(res.config);
+      setModel(res.config.model);
+      setPreferredModels(res.config.preferredModels ?? nextPreferred);
+      setDisabledModels(res.config.disabledModels ?? nextDisabled);
+      setModels(Array.isArray(res.config.models) ? res.config.models : []);
+      setFeedback('Preferred OpenRouter model order and availability updated.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update model preferences');
+    }
+  };
+
+  const movePreferredModel = (modelId: string, direction: -1 | 1) => {
+    const base =
+      preferredModels.length > 0
+        ? [...preferredModels]
+        : models.map((m) => m.id);
+    if (!base.includes(modelId)) {
+      base.push(modelId);
+    }
+    const idx = base.indexOf(modelId);
+    const swapIdx = idx + direction;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= base.length) return;
+    const temp = base[swapIdx]!;
+    base[swapIdx] = base[idx]!;
+    base[idx] = temp;
+    void handleSaveModelPreferences(base, disabledModels);
+  };
+
+  const toggleModelEnabled = (modelId: string) => {
+    const isCurrentlyDisabled = disabledModels.includes(modelId);
+    const nextDisabled = isCurrentlyDisabled
+      ? disabledModels.filter((m) => m !== modelId)
+      : [...disabledModels, modelId];
+    const base =
+      preferredModels.length > 0
+        ? [...preferredModels]
+        : models.map((m) => m.id);
+    if (!base.includes(modelId)) {
+      base.push(modelId);
+    }
+    void handleSaveModelPreferences(base, nextDisabled);
   };
 
   const handleClearApiKey = async () => {
@@ -552,6 +749,46 @@ export default function AiGenerationPage() {
             </div>
 
             {isSuperAdmin && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={autoFallback}
+                    onChange={(e) => setAutoFallback(e.target.checked)}
+                  />
+                  Auto Fallback Across Free Models
+                </label>
+                <div>
+                  <label className="block text-xs text-slate-600">
+                    Request Timeout (ms)
+                  </label>
+                  <input
+                    type="number"
+                    min={3000}
+                    max={90000}
+                    step={1000}
+                    value={timeoutMs}
+                    onChange={(e) => setTimeoutMs(e.target.value)}
+                    className="mt-1 w-full rounded border border-slate-300 px-3 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-600">
+                    Max Fallback Retries (1–10)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={maxRetries}
+                    onChange={(e) => setMaxRetries(e.target.value)}
+                    className="mt-1 w-full rounded border border-slate-300 px-3 py-1.5 text-xs"
+                  />
+                </div>
+              </div>
+            )}
+
+            {isSuperAdmin && (
               <button
                 type="submit"
                 className="rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
@@ -560,6 +797,185 @@ export default function AiGenerationPage() {
               </button>
             )}
           </form>
+        </section>
+
+        {/* Multi-Model Free Pool, Health, Fallback Order & Telemetry */}
+        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                OpenRouter Free Text Models & Health Telemetry
+              </h2>
+              <p className="text-xs text-slate-500">
+                Automatic fallback switches through enabled models on rate limits,
+                timeouts, provider errors, invalid JSON, or formal-tone rejections.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleRefreshCatalogue()}
+              disabled={refreshingModels}
+              className="rounded-lg border border-teal-700 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-50 disabled:opacity-50"
+            >
+              {refreshingModels ? 'Refreshing...' : 'Refresh Free Model Catalogue'}
+            </button>
+          </div>
+
+          {stats && (
+            <div className="mt-3 grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-700 sm:grid-cols-5">
+              <div>
+                <div className="text-slate-500">Total Attempts</div>
+                <div className="font-semibold">{stats.totalAttempts}</div>
+              </div>
+              <div>
+                <div className="text-slate-500">Successes</div>
+                <div className="font-semibold text-emerald-700">{stats.totalSuccesses}</div>
+              </div>
+              <div>
+                <div className="text-slate-500">Failures</div>
+                <div className="font-semibold text-rose-700">{stats.totalFailures}</div>
+              </div>
+              <div>
+                <div className="text-slate-500">Auto-Fallbacks</div>
+                <div className="font-semibold text-amber-700">{stats.fallbackSwitches}</div>
+              </div>
+              <div>
+                <div className="text-slate-500">Last Working Model</div>
+                <div className="truncate font-mono text-[11px]">
+                  {stats.lastSuccessfulModel ?? '—'}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {modelTestResult && (
+            <div
+              className={`mt-3 rounded-lg border p-3 text-xs ${
+                modelTestResult.ok
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  : 'border-rose-200 bg-rose-50 text-rose-900'
+              }`}
+            >
+              <div className="font-semibold">
+                Model Probe ({modelTestResult.model}):{' '}
+                {modelTestResult.ok ? 'PASSED' : `FAILED (${modelTestResult.failureCategory ?? 'ERROR'})`} —{' '}
+                {modelTestResult.durationMs}ms
+              </div>
+              {modelTestResult.sampleQuestionEn && (
+                <div className="mt-1">
+                  Sample EN: {modelTestResult.sampleQuestionEn}
+                </div>
+              )}
+              {modelTestResult.errorMessage && (
+                <div className="mt-1">{modelTestResult.errorMessage}</div>
+              )}
+            </div>
+          )}
+
+          <div className="mt-3 overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 text-xs">
+              <thead>
+                <tr className="text-left text-slate-500">
+                  <th className="py-2 pr-3">#</th>
+                  <th className="py-2 pr-3">Model</th>
+                  <th className="py-2 pr-3">Status</th>
+                  <th className="py-2 pr-3">Stats (OK/Fail)</th>
+                  <th className="py-2 pr-3">Last Failure</th>
+                  <th className="py-2 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {models.map((item, index) => (
+                  <tr key={item.id}>
+                    <td className="py-2 pr-3 font-medium text-slate-600">
+                      {index + 1}
+                    </td>
+                    <td className="py-2 pr-3">
+                      <div className="font-mono font-medium text-slate-900">
+                        {item.id}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {item.name}
+                        {item.isFree ? ' • Free' : ''}
+                        {item.isRouter ? ' • Dynamic Router' : ''}
+                        {item.contextLength ? ` • ${Math.round(item.contextLength / 1000)}k ctx` : ''}
+                      </div>
+                    </td>
+                    <td className="py-2 pr-3">
+                      {!item.enabled ? (
+                        <span className="rounded bg-slate-200 px-2 py-0.5 text-[11px] text-slate-700">
+                          Disabled
+                        </span>
+                      ) : item.inCooldown ? (
+                        <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800">
+                          Cooldown
+                        </span>
+                      ) : (
+                        <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] text-emerald-800">
+                          Ready
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2 pr-3 text-slate-700">
+                      {item.health.successCount} / {item.health.failureCount}
+                      {item.health.avgLatencyMs !== null
+                        ? ` (${item.health.avgLatencyMs}ms)`
+                        : ''}
+                    </td>
+                    <td className="max-w-[200px] truncate py-2 pr-3 text-slate-500">
+                      {item.health.lastFailureCategory
+                        ? `${item.health.lastFailureCategory}: ${item.health.lastError ?? ''}`
+                        : '—'}
+                    </td>
+                    <td className="space-x-1 py-2 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => void handleTestModel(item.id)}
+                        disabled={testingModelId === item.id}
+                        className="rounded border border-slate-300 px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        {testingModelId === item.id ? 'Testing...' : 'Test'}
+                      </button>
+                      {isSuperAdmin && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => movePreferredModel(item.id, -1)}
+                            disabled={index === 0}
+                            className="rounded border border-slate-300 px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                          >
+                            Up
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => movePreferredModel(item.id, 1)}
+                            disabled={index === models.length - 1}
+                            className="rounded border border-slate-300 px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                          >
+                            Down
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleModelEnabled(item.id)}
+                            className="rounded border border-slate-300 px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-50"
+                          >
+                            {item.enabled ? 'Disable' : 'Enable'}
+                          </button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {models.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-3 text-center text-slate-500">
+                      No model telemetry loaded yet. Click Refresh Free Model Catalogue.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </section>
 
         {/* Generate Batch */}

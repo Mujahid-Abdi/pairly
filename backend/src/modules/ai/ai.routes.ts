@@ -12,10 +12,13 @@ import {
   editAiQuestion,
   generateAiBatch,
   getAiConfig,
+  getAiModelsOverview,
   listAiQuestions,
   listPersonalizedQuestionsAdmin,
   promotePersonalizedQuestion,
+  refreshAiModels,
   rejectAiQuestion,
+  testAiModel,
   updateAiConfig,
 } from './ai.controller';
 
@@ -33,6 +36,24 @@ aiRouter.put(
   '/config',
   requireRoles(AdminRoleCode.SUPER_ADMIN),
   asyncHandler(updateAiConfig),
+);
+
+aiRouter.get(
+  '/models',
+  requirePermissions(ADMIN_PERMISSIONS.QUESTIONS_MANAGE),
+  asyncHandler(getAiModelsOverview),
+);
+
+aiRouter.post(
+  '/models/refresh',
+  requirePermissions(ADMIN_PERMISSIONS.QUESTIONS_MANAGE),
+  asyncHandler(refreshAiModels),
+);
+
+aiRouter.post(
+  '/models/test',
+  requirePermissions(ADMIN_PERMISSIONS.QUESTIONS_MANAGE),
+  asyncHandler(testAiModel),
 );
 
 aiRouter.post(

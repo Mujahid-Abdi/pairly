@@ -31,13 +31,26 @@ import {
   maskApiKey,
 } from './ai.crypto';
 import {
-  generateQuestionsViaOpenRouter,
+  aiModelTracker,
+  buildPublicModelStatuses,
+  DEFAULT_GENERATION_TIMEOUT_MS,
+  DEFAULT_MAX_RETRIES,
+  DEFAULT_PREFERRED_MODELS,
+  fetchOpenRouterFreeTextModels,
+} from './ai.models';
+import {
+  classifyOpenRouterError,
+  generateQuestionsWithFallback,
   type FetchLike,
 } from './ai.openrouter.client';
 import type {
   AiGeneratedQuestionDto,
   AiGenerationBatchDto,
   AiGenerationConfigPublicDto,
+  AiGenerationStatsDto,
+  AiModelHealthRecord,
+  AiModelMetadataDto,
+  AiModelStatusDto,
   AiOptionItem,
   AiTranslationsMap,
   ApproveAiGeneratedQuestionInput,
@@ -52,22 +65,38 @@ import type {
 interface StoredAiConfigValue {
   enabled: boolean;
   model: string;
+  preferredModels: string[];
+  disabledModels: string[];
+  autoFallback: boolean;
+  timeoutMs: number;
+  maxRetries: number;
   systemInstructions: string;
   restrictions: string;
   defaultOptionsCount: number;
   encryptedApiKey?: string | null;
+  discoveredModels?: AiModelMetadataDto[];
+  lastCatalogueRefreshAt?: string | null;
+  modelHealth?: Record<string, AiModelHealthRecord>;
+  generationStats?: AiGenerationStatsDto;
   updatedAt?: string;
 }
 
 const DEFAULT_AI_CONFIG: StoredAiConfigValue = {
   enabled: false,
-  model: 'openai/gpt-4o-mini',
+  model: DEFAULT_PREFERRED_MODELS[0] ?? 'google/gemma-4-31b-it:free',
+  preferredModels: [...DEFAULT_PREFERRED_MODELS],
+  disabledModels: [],
+  autoFallback: true,
+  timeoutMs: DEFAULT_GENERATION_TIMEOUT_MS,
+  maxRetries: DEFAULT_MAX_RETRIES,
   systemInstructions:
-    'Generate thoughtful, respectful, relationship-appropriate compatibility questions aligned with Ethiopian cultural & religious sensitivities.',
+    'Generate fun, playful, surprising, human-sounding Pairly questions (70-80% humorous/imaginative and 20-30% warm/thoughtful) aligned with Ethiopian cultural & religious sensitivities.',
   restrictions:
-    'Avoid sexually explicit content, hate speech, derogatory remarks, or invented scoring/eligibility logic.',
+    'Avoid sexually explicit content, hate speech, derogatory remarks, clinical therapist jargon, repetitive structures, or invented scoring/eligibility logic.',
   defaultOptionsCount: 4,
   encryptedApiKey: null,
+  discoveredModels: [],
+  lastCatalogueRefreshAt: null,
 };
 
 function assertSettingsManageAccess(actor: AuthenticatedAdmin): void {
@@ -99,18 +128,75 @@ function assertQuestionManageAccess(actor: AuthenticatedAdmin): void {
   }
 }
 
+function normalizeModelList(raw: unknown, fallback: readonly string[]): string[] {
+  if (!Array.isArray(raw)) {
+    return [...fallback];
+  }
+  const unique: string[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && item.trim() && !unique.includes(item.trim())) {
+      unique.push(item.trim());
+    }
+  }
+  return unique.length > 0 ? unique : [...fallback];
+}
+
 function parseStoredConfig(raw: unknown): StoredAiConfigValue {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { ...DEFAULT_AI_CONFIG };
+    return {
+      ...DEFAULT_AI_CONFIG,
+      preferredModels: [...DEFAULT_AI_CONFIG.preferredModels],
+      disabledModels: [],
+      discoveredModels: [],
+    };
   }
 
   const r = raw as Record<string, unknown>;
+  const model =
+    typeof r.model === 'string' && r.model.trim()
+      ? r.model.trim()
+      : DEFAULT_AI_CONFIG.model;
+
+  const preferredModels = Array.isArray(r.preferredModels)
+    ? normalizeModelList(r.preferredModels, DEFAULT_AI_CONFIG.preferredModels)
+    : Array.from(new Set([model, ...DEFAULT_AI_CONFIG.preferredModels]));
+
+  const disabledModels = Array.isArray(r.disabledModels)
+    ? r.disabledModels
+        .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+        .map((x) => x.trim())
+    : [];
+
+  const modelHealth =
+    r.modelHealth && typeof r.modelHealth === 'object' && !Array.isArray(r.modelHealth)
+      ? (r.modelHealth as Record<string, AiModelHealthRecord>)
+      : undefined;
+  const generationStats =
+    r.generationStats &&
+    typeof r.generationStats === 'object' &&
+    !Array.isArray(r.generationStats)
+      ? (r.generationStats as AiGenerationStatsDto)
+      : undefined;
+
+  aiModelTracker.hydrate(modelHealth, generationStats);
+
   return {
     enabled: typeof r.enabled === 'boolean' ? r.enabled : DEFAULT_AI_CONFIG.enabled,
-    model:
-      typeof r.model === 'string' && r.model.trim()
-        ? r.model.trim()
-        : DEFAULT_AI_CONFIG.model,
+    model,
+    preferredModels,
+    disabledModels,
+    autoFallback:
+      typeof r.autoFallback === 'boolean'
+        ? r.autoFallback
+        : DEFAULT_AI_CONFIG.autoFallback,
+    timeoutMs:
+      typeof r.timeoutMs === 'number' && r.timeoutMs >= 3000 && r.timeoutMs <= 90000
+        ? r.timeoutMs
+        : DEFAULT_AI_CONFIG.timeoutMs,
+    maxRetries:
+      typeof r.maxRetries === 'number' && r.maxRetries >= 1 && r.maxRetries <= 10
+        ? r.maxRetries
+        : DEFAULT_AI_CONFIG.maxRetries,
     systemInstructions:
       typeof r.systemInstructions === 'string' && r.systemInstructions.trim()
         ? r.systemInstructions.trim()
@@ -127,6 +213,13 @@ function parseStoredConfig(raw: unknown): StoredAiConfigValue {
         : DEFAULT_AI_CONFIG.defaultOptionsCount,
     encryptedApiKey:
       typeof r.encryptedApiKey === 'string' ? r.encryptedApiKey : null,
+    discoveredModels: Array.isArray(r.discoveredModels)
+      ? (r.discoveredModels as AiModelMetadataDto[])
+      : [],
+    lastCatalogueRefreshAt:
+      typeof r.lastCatalogueRefreshAt === 'string' ? r.lastCatalogueRefreshAt : null,
+    modelHealth,
+    generationStats,
     updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : undefined,
   };
 }
@@ -149,6 +242,11 @@ function toPublicConfigDto(stored: StoredAiConfigValue): AiGenerationConfigPubli
   return {
     enabled: stored.enabled,
     model: stored.model,
+    preferredModels: stored.preferredModels,
+    disabledModels: stored.disabledModels,
+    autoFallback: stored.autoFallback,
+    timeoutMs: stored.timeoutMs,
+    maxRetries: stored.maxRetries,
     systemInstructions: stored.systemInstructions,
     restrictions: stored.restrictions,
     defaultOptionsCount: stored.defaultOptionsCount,
@@ -156,7 +254,48 @@ function toPublicConfigDto(stored: StoredAiConfigValue): AiGenerationConfigPubli
     apiKeyPreview: decryptedPreview,
     usingEnvFallback,
     updatedAt: stored.updatedAt ?? null,
+    lastCatalogueRefreshAt: stored.lastCatalogueRefreshAt ?? null,
+    models: buildPublicModelStatuses({
+      preferredModels: stored.preferredModels,
+      disabledModels: stored.disabledModels,
+      discoveredModels: stored.discoveredModels,
+    }),
+    stats: aiModelTracker.getStats(),
   };
+}
+
+async function persistTrackerSnapshotBestEffort(
+  baseConfig: StoredAiConfigValue,
+): Promise<void> {
+  try {
+    if (
+      !prisma?.systemSetting ||
+      typeof prisma.systemSetting.upsert !== 'function'
+    ) {
+      return;
+    }
+
+    const updatedValue: StoredAiConfigValue = {
+      ...baseConfig,
+      modelHealth: aiModelTracker.exportHealthSnapshot(),
+      generationStats: aiModelTracker.getStats(),
+    };
+
+    await prisma.systemSetting.upsert({
+      where: { key: SystemSettingKey.AI_GENERATION_CONFIG },
+      update: {
+        value: updatedValue as unknown as Prisma.InputJsonValue,
+      },
+      create: {
+        key: SystemSettingKey.AI_GENERATION_CONFIG,
+        value: updatedValue as unknown as Prisma.InputJsonValue,
+        description:
+          'OpenRouter AI question generation settings & encrypted API key',
+      },
+    });
+  } catch {
+    // Non-blocking telemetry save; never fail generation if telemetry write is unavailable
+  }
 }
 
 function toAiQuestionDto(row: {
@@ -257,14 +396,37 @@ export const aiService = {
         nextEncryptedKey = encryptAiApiKey(input.openRouterApiKey);
       }
 
+      const nextPreferredModels = input.preferredModels
+        ? normalizeModelList(input.preferredModels, current.preferredModels)
+        : input.model
+          ? Array.from(new Set([input.model.trim(), ...current.preferredModels]))
+          : current.preferredModels;
+
+      const nextPrimaryModel = input.model
+        ? input.model.trim()
+        : nextPreferredModels[0] ?? current.model;
+
+      const nextDisabledModels = input.disabledModels
+        ? Array.from(new Set(input.disabledModels.map((m) => m.trim()).filter(Boolean)))
+        : current.disabledModels;
+
       const nextValue: StoredAiConfigValue = {
         enabled: input.enabled ?? current.enabled,
-        model: input.model ?? current.model,
+        model: nextPrimaryModel,
+        preferredModels: nextPreferredModels,
+        disabledModels: nextDisabledModels,
+        autoFallback: input.autoFallback ?? current.autoFallback,
+        timeoutMs: input.timeoutMs ?? current.timeoutMs,
+        maxRetries: input.maxRetries ?? current.maxRetries,
         systemInstructions: input.systemInstructions ?? current.systemInstructions,
         restrictions: input.restrictions ?? current.restrictions,
         defaultOptionsCount:
           input.defaultOptionsCount ?? current.defaultOptionsCount,
         encryptedApiKey: nextEncryptedKey,
+        discoveredModels: current.discoveredModels ?? [],
+        lastCatalogueRefreshAt: current.lastCatalogueRefreshAt ?? null,
+        modelHealth: current.modelHealth ?? aiModelTracker.exportHealthSnapshot(),
+        generationStats: current.generationStats ?? aiModelTracker.getStats(),
         updatedAt: new Date().toISOString(),
       };
 
@@ -291,6 +453,11 @@ export const aiService = {
           metadata: {
             enabled: nextValue.enabled,
             model: nextValue.model,
+            preferredModelsCount: nextValue.preferredModels.length,
+            disabledModelsCount: nextValue.disabledModels.length,
+            autoFallback: nextValue.autoFallback,
+            timeoutMs: nextValue.timeoutMs,
+            maxRetries: nextValue.maxRetries,
             defaultOptionsCount: nextValue.defaultOptionsCount,
             updatedApiKey: Boolean(input.openRouterApiKey),
             clearedApiKey: Boolean(input.clearApiKey),
@@ -301,6 +468,183 @@ export const aiService = {
 
       return toPublicConfigDto(nextValue);
     });
+  },
+
+  async getModelsOverview(actor: AuthenticatedAdmin): Promise<{
+    models: AiModelStatusDto[];
+    preferredModels: string[];
+    disabledModels: string[];
+    autoFallback: boolean;
+    timeoutMs: number;
+    maxRetries: number;
+    lastCatalogueRefreshAt: string | null;
+    stats: AiGenerationStatsDto;
+  }> {
+    assertQuestionManageAccess(actor);
+
+    const setting = await prisma.systemSetting.findUnique({
+      where: { key: SystemSettingKey.AI_GENERATION_CONFIG },
+    });
+    const config = parseStoredConfig(setting?.value);
+    const pub = toPublicConfigDto(config);
+
+    return {
+      models: pub.models,
+      preferredModels: pub.preferredModels,
+      disabledModels: pub.disabledModels,
+      autoFallback: pub.autoFallback,
+      timeoutMs: pub.timeoutMs,
+      maxRetries: pub.maxRetries,
+      lastCatalogueRefreshAt: pub.lastCatalogueRefreshAt,
+      stats: pub.stats,
+    };
+  },
+
+  async refreshModelCatalogue(
+    actor: AuthenticatedAdmin,
+    ipAddress?: string,
+    fetchImpl?: FetchLike,
+  ): Promise<{
+    discoveredCount: number;
+    models: AiModelStatusDto[];
+    lastCatalogueRefreshAt: string;
+  }> {
+    assertQuestionManageAccess(actor);
+
+    const discoveredModels = await fetchOpenRouterFreeTextModels(fetchImpl);
+    const nowIso = new Date().toISOString();
+
+    const setting = await prisma.systemSetting.findUnique({
+      where: { key: SystemSettingKey.AI_GENERATION_CONFIG },
+    });
+    const current = parseStoredConfig(setting?.value);
+
+    const nextValue: StoredAiConfigValue = {
+      ...current,
+      discoveredModels,
+      lastCatalogueRefreshAt: nowIso,
+      modelHealth: aiModelTracker.exportHealthSnapshot(),
+      generationStats: aiModelTracker.getStats(),
+    };
+
+    await prisma.systemSetting.upsert({
+      where: { key: SystemSettingKey.AI_GENERATION_CONFIG },
+      update: {
+        value: nextValue as unknown as Prisma.InputJsonValue,
+        updatedByAdminId: actor.id,
+      },
+      create: {
+        key: SystemSettingKey.AI_GENERATION_CONFIG,
+        value: nextValue as unknown as Prisma.InputJsonValue,
+        description: 'OpenRouter AI question generation settings & encrypted API key',
+        updatedByAdminId: actor.id,
+      },
+    });
+
+    await prisma.adminAuditLog.create({
+      data: {
+        adminUserId: actor.id,
+        action: 'AI_MODEL_CATALOGUE_REFRESHED',
+        entityType: 'SystemSetting',
+        entityId: SystemSettingKey.AI_GENERATION_CONFIG,
+        metadata: {
+          discoveredFreeTextModelsCount: discoveredModels.length,
+        },
+        ipAddress: ipAddress ?? null,
+      },
+    });
+
+    const pub = toPublicConfigDto(nextValue);
+    return {
+      discoveredCount: discoveredModels.length,
+      models: pub.models,
+      lastCatalogueRefreshAt: nowIso,
+    };
+  },
+
+  async testModel(
+    actor: AuthenticatedAdmin,
+    modelId: string,
+    fetchImpl?: FetchLike,
+  ): Promise<{
+    model: string;
+    ok: boolean;
+    durationMs: number;
+    failureCategory?: string;
+    errorMessage?: string;
+    sampleQuestionEn?: string;
+    sampleQuestionOm?: string;
+    sampleQuestionAm?: string;
+    usageSummary?: string | null;
+  }> {
+    assertQuestionManageAccess(actor);
+
+    const setting = await prisma.systemSetting.findUnique({
+      where: { key: SystemSettingKey.AI_GENERATION_CONFIG },
+    });
+    const config = parseStoredConfig(setting?.value);
+
+    const apiKey = config.encryptedApiKey
+      ? decryptAiApiKey(config.encryptedApiKey)
+      : env.OPENROUTER_API_KEY ?? null;
+
+    if (!apiKey) {
+      throw new AppError(
+        'OpenRouter API key is not configured by administrators',
+        503,
+        { code: 'OPENROUTER_API_KEY_MISSING' },
+      );
+    }
+
+    const startedAt = Date.now();
+    try {
+      const result = await generateQuestionsWithFallback(
+        {
+          apiKey,
+          primaryModel: modelId.trim(),
+          preferredModels: [modelId.trim()],
+          disabledModels: [],
+          autoFallback: false,
+          maxRetries: 1,
+          timeoutMs: config.timeoutMs,
+          systemInstructions: config.systemInstructions,
+          restrictions: config.restrictions,
+          assessmentType: AssessmentType.PARTNERS,
+          count: 1,
+          optionsCount: config.defaultOptionsCount,
+          participantProfiles: [],
+          isVerificationTest: true,
+        },
+        fetchImpl,
+      );
+
+      await persistTrackerSnapshotBestEffort(config);
+      const first = result.candidates[0]!;
+      return {
+        model: result.model,
+        ok: true,
+        durationMs: Date.now() - startedAt,
+        sampleQuestionEn: first.translationsJson.ENGLISH.text,
+        sampleQuestionOm: first.translationsJson.AFAN_OROMO.text,
+        sampleQuestionAm: first.translationsJson.AMHARIC.text,
+        usageSummary: result.usageSummary,
+      };
+    } catch (err) {
+      await persistTrackerSnapshotBestEffort(config);
+      const details =
+        err instanceof AppError && err.details && typeof err.details === 'object'
+          ? (err.details as { lastFailureCategory?: string })
+          : {};
+      return {
+        model: modelId.trim(),
+        ok: false,
+        durationMs: Date.now() - startedAt,
+        failureCategory:
+          details.lastFailureCategory ?? classifyOpenRouterError(err),
+        errorMessage:
+          err instanceof Error ? err.message : 'OpenRouter model verification failed',
+      };
+    }
   },
 
   async generateQuestionBatch(
@@ -414,22 +758,34 @@ export const aiService = {
       }
     }
 
-    const generated = await generateQuestionsViaOpenRouter(
-      {
-        apiKey,
-        model: config.model,
-        systemInstructions: config.systemInstructions,
-        restrictions: config.restrictions,
-        assessmentType: resolvedAssessmentType,
-        count: input.count,
-        optionsCount: config.defaultOptionsCount,
-        religionCombinationCode: resolvedReligionCode,
-        focusTopic: input.focusTopic ?? null,
-        customInstructions,
-        participantProfiles,
-      },
-      fetchImpl,
-    );
+    let generated: Awaited<ReturnType<typeof generateQuestionsWithFallback>>;
+    try {
+      generated = await generateQuestionsWithFallback(
+        {
+          apiKey,
+          primaryModel: config.model,
+          preferredModels: config.preferredModels,
+          disabledModels: config.disabledModels,
+          autoFallback: config.autoFallback,
+          maxRetries: config.maxRetries,
+          timeoutMs: config.timeoutMs,
+          systemInstructions: config.systemInstructions,
+          restrictions: config.restrictions,
+          assessmentType: resolvedAssessmentType,
+          count: input.count,
+          optionsCount: config.defaultOptionsCount,
+          religionCombinationCode: resolvedReligionCode,
+          focusTopic: input.focusTopic ?? null,
+          customInstructions,
+          participantProfiles,
+        },
+        fetchImpl,
+      );
+      await persistTrackerSnapshotBestEffort(config);
+    } catch (err) {
+      await persistTrackerSnapshotBestEffort(config);
+      throw err;
+    }
 
     return prisma.$transaction(async (tx) => {
       const batch = await tx.aiGenerationBatch.create({
@@ -439,7 +795,7 @@ export const aiService = {
           religionCombinationCode: resolvedReligionCode,
           assessmentId: input.assessmentId ?? null,
           requestedByAdminId: actor.id,
-          model: config.model,
+          model: generated.model,
           requestedCount: input.count,
           promptInstructions: [
             config.systemInstructions,
@@ -496,7 +852,8 @@ export const aiService = {
             target: input.target,
             assessmentType: resolvedAssessmentType,
             assessmentId: input.assessmentId ?? null,
-            model: config.model,
+            model: generated.model,
+            fallbackAttempts: generated.attempts.length,
             generatedCount: createdQuestions.length,
           },
           ipAddress: ipAddress ?? null,
@@ -510,6 +867,7 @@ export const aiService = {
         religionCombinationCode: batch.religionCombinationCode,
         assessmentId: batch.assessmentId,
         model: batch.model,
+        fallbackAttempts: generated.attempts,
         requestedCount: batch.requestedCount,
         status: batch.status,
         errorMessage: batch.errorMessage,
@@ -901,6 +1259,8 @@ export const aiService = {
     selectedCategories: Array<{ id: string; code: string; nameEn: string }>;
     count: number;
     customInstructions: string | null;
+    avoidQuestions?: string[];
+    regenerationAttempt?: number;
     creatorProfile: {
       personalSummary: string | null;
       personalityTraits: string | null;
@@ -1003,35 +1363,40 @@ export const aiService = {
       });
     }
 
-    const generated = await generateQuestionsViaOpenRouter(
-      {
-        apiKey,
-        model: config.model,
-        systemInstructions: config.systemInstructions,
-        restrictions: config.restrictions,
-        assessmentType: params.assessmentType,
-        count: params.count,
-        optionsCount: config.defaultOptionsCount,
-        religionCombinationCode: params.religionCombinationCode,
-        selectedCategories: params.selectedCategories,
-        customInstructions: params.customInstructions,
-        participantProfiles,
-      },
-      params.fetchImpl,
-    );
-
-    if (generated.candidates.length < params.count) {
-      throw new AppError(
-        `OpenRouter returned ${generated.candidates.length} question(s), fewer than requested ${params.count}`,
-        502,
-        { code: 'OPENROUTER_INSUFFICIENT_QUESTIONS' },
+    let generated: Awaited<ReturnType<typeof generateQuestionsWithFallback>>;
+    try {
+      generated = await generateQuestionsWithFallback(
+        {
+          apiKey,
+          primaryModel: config.model,
+          preferredModels: config.preferredModels,
+          disabledModels: config.disabledModels,
+          autoFallback: config.autoFallback,
+          maxRetries: config.maxRetries,
+          timeoutMs: config.timeoutMs,
+          systemInstructions: config.systemInstructions,
+          restrictions: config.restrictions,
+          assessmentType: params.assessmentType,
+          count: params.count,
+          optionsCount: config.defaultOptionsCount,
+          religionCombinationCode: params.religionCombinationCode,
+          selectedCategories: params.selectedCategories,
+          customInstructions: params.customInstructions,
+          avoidQuestions: params.avoidQuestions,
+          regenerationAttempt: params.regenerationAttempt,
+          participantProfiles,
+        },
+        params.fetchImpl,
       );
+      await persistTrackerSnapshotBestEffort(config);
+    } catch (err) {
+      await persistTrackerSnapshotBestEffort(config);
+      throw err;
     }
 
     const categoryByCode = new Map(
       params.selectedCategories.map((c) => [c.code.toUpperCase(), c.id]),
     );
-    const seenNormalizedTexts = new Set<string>();
     const validatedCandidates: Array<{
       categoryId: string;
       translationsJson: AiTranslationsMap;
@@ -1041,17 +1406,6 @@ export const aiService = {
 
     for (let idx = 0; idx < params.count; idx += 1) {
       const candidate = generated.candidates[idx]!;
-      const normEn = candidate.translationsJson.ENGLISH.text
-        .trim()
-        .toLowerCase();
-      if (seenNormalizedTexts.has(normEn)) {
-        throw new AppError(
-          'OpenRouter returned duplicate personalized questions within batch',
-          502,
-          { code: 'OPENROUTER_DUPLICATE_QUESTION' },
-        );
-      }
-      seenNormalizedTexts.add(normEn);
 
       // Verify structure covers option orders for admin scoring rules
       customScoringService.validateAndBuildSnapshotForOptions(
@@ -1077,7 +1431,7 @@ export const aiService = {
     }
 
     return {
-      model: config.model,
+      model: generated.model,
       usageSummary: generated.usageSummary,
       promptInstructions: [
         config.systemInstructions,

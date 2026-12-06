@@ -15,11 +15,29 @@ export const updateAiConfigSchema = z
   .object({
     enabled: z.boolean().optional(),
     model: z.string().trim().min(2).max(120).optional(),
+    preferredModels: z
+      .array(z.string().trim().min(2).max(120))
+      .min(1)
+      .max(25)
+      .optional(),
+    disabledModels: z
+      .array(z.string().trim().min(2).max(120))
+      .max(50)
+      .optional(),
+    autoFallback: z.boolean().optional(),
+    timeoutMs: z.number().int().min(3000).max(90000).optional(),
+    maxRetries: z.number().int().min(1).max(10).optional(),
     systemInstructions: z.string().trim().min(5).max(4000).optional(),
     restrictions: z.string().trim().max(4000).optional(),
     defaultOptionsCount: z.number().int().min(2).max(6).optional(),
     openRouterApiKey: z.string().trim().min(10).max(500).optional(),
     clearApiKey: z.boolean().optional(),
+  })
+  .strict();
+
+export const testAiModelSchema = z
+  .object({
+    model: z.string().trim().min(2).max(120),
   })
   .strict();
 

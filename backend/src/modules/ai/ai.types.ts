@@ -7,9 +7,56 @@ import type {
   ReligionCombinationCode,
 } from '@prisma/client';
 
+export interface AiModelMetadataDto {
+  id: string;
+  name: string;
+  contextLength: number | null;
+  supportsResponseFormat: boolean;
+  isCurated: boolean;
+  isFree: boolean;
+  isRouter: boolean;
+  discoveredAt?: string;
+}
+
+export interface AiModelHealthRecord {
+  successCount: number;
+  failureCount: number;
+  consecutiveFailures: number;
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
+  lastError: string | null;
+  lastFailureCategory: string | null;
+  cooldownUntil: string | null;
+  avgLatencyMs: number | null;
+  lastVerifiedAt: string | null;
+  lastVerifiedOk: boolean | null;
+}
+
+export interface AiModelStatusDto extends AiModelMetadataDto {
+  priorityOrder: number;
+  enabled: boolean;
+  inCooldown: boolean;
+  health: AiModelHealthRecord;
+}
+
+export interface AiGenerationStatsDto {
+  totalAttempts: number;
+  totalSuccesses: number;
+  totalFailures: number;
+  fallbackSwitches: number;
+  lastSuccessfulModel: string | null;
+  lastRunAt: string | null;
+  recentFailureCategories: Record<string, number>;
+}
+
 export interface AiGenerationConfigPublicDto {
   enabled: boolean;
   model: string;
+  preferredModels: string[];
+  disabledModels: string[];
+  autoFallback: boolean;
+  timeoutMs: number;
+  maxRetries: number;
   systemInstructions: string;
   restrictions: string;
   defaultOptionsCount: number;
@@ -17,16 +64,28 @@ export interface AiGenerationConfigPublicDto {
   apiKeyPreview: string | null;
   usingEnvFallback: boolean;
   updatedAt: string | null;
+  lastCatalogueRefreshAt: string | null;
+  models: AiModelStatusDto[];
+  stats: AiGenerationStatsDto;
 }
 
 export interface UpdateAiConfigInput {
   enabled?: boolean;
   model?: string;
+  preferredModels?: string[];
+  disabledModels?: string[];
+  autoFallback?: boolean;
+  timeoutMs?: number;
+  maxRetries?: number;
   systemInstructions?: string;
   restrictions?: string;
   defaultOptionsCount?: number;
   openRouterApiKey?: string;
   clearApiKey?: boolean;
+}
+
+export interface TestAiModelInput {
+  model: string;
 }
 
 export interface AiTranslationEntry {
@@ -133,6 +192,12 @@ export interface AiGenerationBatchDto {
   religionCombinationCode: ReligionCombinationCode | null;
   assessmentId: string | null;
   model: string;
+  fallbackAttempts?: Array<{
+    model: string;
+    succeeded: boolean;
+    durationMs: number;
+    failureCategory?: string;
+  }>;
   requestedCount: number;
   status: string;
   errorMessage: string | null;

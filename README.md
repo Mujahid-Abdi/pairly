@@ -1,79 +1,90 @@
 # Pairly
 
-**Pairly** is a Telegram-based Marriage Compatibility Assessment Bot platform.
+**Pairly** is a multilingual (English, Afan Oromo, Amharic) Telegram-based Marriage Compatibility Assessment Platform with Supabase PostgreSQL & Auth, manual ETB package billing, moderation & safety controls, automated cron lifecycle jobs, and a Next.js Administrator Dashboard.
 
-This repository currently contains the initial project foundation only. Feature modules (registration, assessments, questions, scoring, payments, AI, admin dashboard UI, and database models) are intentionally deferred to upcoming development phases.
-
-## Technology Stack
-
-- **Backend:** Node.js, Express.js, TypeScript (strict mode)
-- **Bot:** Telegraf
-- **Validation & Logging:** Zod, Pino
-- **Database & ORM:** Prisma ORM, Supabase PostgreSQL (with Connection Pooler)
-- **Scheduling:** Node-Cron
-- **API Docs:** Swagger / OpenAPI (`swagger-jsdoc`, `swagger-ui-express`)
-- **Testing:** Vitest, Supertest
-- **Admin Dashboard (future phase):** Next.js, Tailwind CSS, Supabase Auth
-
-## Repository Structure
+## Architecture & Repository Structure
 
 ```text
 pairly/
-├── backend/
-│   ├── src/
-│   │   ├── config/
-│   │   ├── bot/
-│   │   ├── modules/
-│   │   ├── middleware/
-│   │   ├── database/
-│   │   ├── utils/
-│   │   ├── server.ts
-│   │   └── app.ts
+├── backend/                  # Express + TypeScript API, Telegraf bot, Prisma 6 ORM & node-cron jobs
 │   ├── prisma/
-│   ├── tests/
-│   ├── .env.example
-│   ├── package.json
-│   └── tsconfig.json
-├── admin-dashboard/
-│   └── README.md
-├── .gitignore
+│   │   ├── migrations/       # Additive SQL migrations 0001 through 0015
+│   │   ├── schema.prisma
+│   │   └── seed.ts           # Seeds canonical admin roles, permissions, religion combinations & question categories
+│   ├── src/
+│   │   ├── bot/              # Telegram commands (/start, /profile, /language, /new_assessment, /invitations, /assessments, /myplan, /plans, /buy, /payment, /history, /report, /contactadmin, /block, /unblock, /blocked, /auth)
+│   │   ├── config/           # Env validation (Zod), Pino logger with redaction, Swagger OpenAPI
+│   │   ├── jobs/             # node-cron scheduler for renewals, expirations, reminders & notification retries
+│   │   └── modules/          # admins, ai, allowances, analytics, anonymousReports, assessments, auth, invitations, moderation, notifications, packages, payments, questions, scoring, users
+│   ├── tests/                # Vitest + Supertest automated test suites
+│   └── .env.example
+├── admin-dashboard/          # Next.js 15 + TypeScript + Tailwind CSS + Supabase Auth admin web app
+│   ├── src/
+│   │   ├── app/              # Login + Dashboard sections A–J
+│   │   ├── components/       # Responsive role-based navigation shell
+│   │   └── lib/              # Supabase browser client, API wrapper, auth context
+│   └── .env.example
+├── DEPLOYMENT.md             # Production deployment & operations runbook
 └── README.md
 ```
 
-## Running the Backend Locally
+## Quick Local Setup
 
-1. Navigate to the backend directory:
+### 1. Backend & Telegram Bot (`backend/`)
+
+1. Navigate to `backend/` and install dependencies:
    ```bash
    cd backend
-   ```
-2. Install dependencies:
-   ```bash
    npm install
    ```
-3. Copy `.env.example` to `.env` and fill in your environment variables:
+2. Copy `.env.example` to `.env` and fill in your credentials (`DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_AUTH_JWT_SECRET`, and optionally `AI_CONFIG_ENCRYPTION_KEY` / `OPENROUTER_API_KEY`).
+3. Apply database migrations `0001`–`0015` and seed roles, religion combinations & question categories:
    ```bash
-   cp .env.example .env
-   ```
-4. Generate the Prisma client:
-   ```bash
+   npx prisma migrate deploy
    npm run prisma:generate
+   npm run prisma:seed
    ```
-5. Start the development server:
+4. Provision your first `SUPER_ADMIN` (see `DEPLOYMENT.md` for exact Supabase SQL linking).
+5. Start the backend + bot polling + cron scheduler:
    ```bash
    npm run dev
    ```
-6. Verify the server and API docs:
    - Health check: `GET http://localhost:3000/api/health`
-   - Swagger UI: `http://localhost:3000/api/docs`
+   - Swagger API docs: `http://localhost:3000/api/docs`
 
-> **Note:** Telegram bot polling will not start until `TELEGRAM_BOT_TOKEN` is configured with a real token in `.env`.
+### 2. Admin Dashboard (`admin-dashboard/`)
 
-## Available Backend Scripts
+1. Navigate to `admin-dashboard/` and install dependencies:
+   ```bash
+   cd admin-dashboard
+   npm install
+   ```
+2. Copy `.env.example` to `.env.local` and configure:
+   ```env
+   NEXT_PUBLIC_API_BASE_URL="http://localhost:3000"
+   NEXT_PUBLIC_SUPABASE_URL="https://your-project-ref.supabase.co"
+   NEXT_PUBLIC_SUPABASE_ANON_KEY="your-supabase-anon-key"
+   ```
+3. Ensure backend `.env` allows the dashboard origin:
+   ```env
+   CORS_ALLOWED_ORIGINS="http://localhost:3001"
+   ```
+4. Start the dashboard dev server:
+   ```bash
+   npm run dev
+   ```
+   Open `http://localhost:3001`.
 
-- `npm run dev` — Start the development server with `tsx watch`
-- `npm run build` — Compile TypeScript to `dist/`
-- `npm run start` — Run the compiled server from `dist/server.js`
-- `npm run typecheck` — Run TypeScript type checking (`tsc --noEmit`)
-- `npm test` — Run tests once with Vitest
-- `npm run test:watch` — Run tests in watch mode
-- `npm run prisma:generate` — Generate Prisma Client
+## Verification Commands
+
+In `backend/`:
+- `npm run typecheck`
+- `npm test`
+- `npm run build`
+- `npx prisma validate`
+
+In `admin-dashboard/`:
+- `npm run typecheck`
+- `npm run build`
+
+See [DEPLOYMENT.md](./DEPLOYMENT.md) for production hosting, always-on cron/bot worker requirements, private proof object storage, security controls, and backup/recovery guidance.

@@ -49,6 +49,7 @@ import {
   handleNewAssessmentCommand,
   handleOpenShareableLinkAction,
   handleQuantitySelection,
+  handleRegenerateAssessmentAction,
   handleSetAssessmentTypeAction,
   handleSetGenerationModeAction,
   handleTemplatesCommand,
@@ -1083,6 +1084,17 @@ export function registerBotHandlers(bot: Telegraf): void {
       const identity = extractTelegramIdentity(ctx);
       if (!identity) return;
       await handleDeleteAssessmentCopyAction(ctx, identity.telegramId, ctx.match[1]!);
+    } catch (err) {
+      await safeReplyError(ctx, err);
+    }
+  });
+
+  bot.action(/^asmt_regen:([0-9a-fA-F-]{36})$/, async (ctx) => {
+    try {
+      await safeAnswerCallbackQuery(ctx);
+      const identity = extractTelegramIdentity(ctx);
+      if (!identity) return;
+      await handleRegenerateAssessmentAction(ctx, identity.telegramId, ctx.match[1]!);
     } catch (err) {
       await safeReplyError(ctx, err);
     }

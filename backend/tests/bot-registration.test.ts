@@ -6,7 +6,7 @@ import {
   Religion,
   type RegistrationProgress,
 } from '@prisma/client';
-import { Telegraf, type Context } from 'telegraf';
+import { Telegraf, Telegram, type Context } from 'telegraf';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 interface InMemoryUser {
@@ -234,6 +234,11 @@ vi.mock('../src/database/prisma', () => ({
 
 import { startBotPolling, stopBot } from '../src/bot/bot';
 import {
+  COMMAND_MENU_TARGETS,
+  PAIRLY_BOT_COMMANDS,
+  registerBotCommandMenu,
+} from '../src/bot/commands';
+import {
   handleGenderSelection,
   handleHelpCommand,
   handleLanguageSelection,
@@ -241,6 +246,7 @@ import {
   handleStartCommand,
   handleTextMessage,
   handleUnexpectedNonTextMessage,
+  registerBotHandlers,
 } from '../src/bot/handlers';
 
 function createMockContext(telegramId: number, username?: string) {
@@ -295,6 +301,9 @@ describe('Telegram Bot Registration Flow', () => {
 
     await handleTextMessage(ctx, '1997-04-15');
     expect(replies.at(-1)?.text).toContain('Registration complete! Welcome to Pairly, Ahmad Ali.');
+    expect(replies.at(-1)?.text).toContain('Telegram Menu button');
+    expect(replies.at(-1)?.text).toContain('/new_assessment');
+    expect(replies.at(-1)?.text).not.toContain('Available commands:\n/start — View your registration status');
     expect(replies.at(-1)?.text).not.toContain('1997-04-15');
 
     const savedUser = usersByTelegramId.get(10001n);
@@ -411,6 +420,7 @@ describe('Telegram Bot Registration Flow', () => {
     await handleStartCommand(ctx);
 
     expect(replies[0]?.text).toContain('Baga nagaan deebitan, Biftu!');
+    expect(replies[0]?.text).toContain('Menu Telegram');
     expect(usersByTelegramId.size).toBe(1);
     expect(usersByTelegramId.get(50001n)?.telegramUsername).toBe('new_name');
     expect(progressByTelegramId.has(50001n)).toBe(false);
@@ -445,23 +455,30 @@ describe('Telegram Bot Registration Flow', () => {
     expect(helpReply).toContain('/help');
     expect(helpReply).toContain('/new_assessment');
     expect(helpReply).toContain('/invitations');
+    expect(helpReply).toContain('/assessments');
+    expect(helpReply).toContain('/profile');
+    expect(helpReply).toContain('/language');
     expect(helpReply).toContain('/templates');
     expect(helpReply).toContain('/myplan');
     expect(helpReply).toContain('/plans');
     expect(helpReply).toContain('/buy');
     expect(helpReply).toContain('/payment');
     expect(helpReply).toContain('/history');
+    expect(helpReply).toContain('Telegram Menu button');
     expect(helpReply.toLowerCase()).not.toContain('scoring');
 
     await handleUnexpectedNonTextMessage(registered.ctx);
     expect(registered.replies[1]?.text).toContain('/help');
   });
 
-  it('does not start polling without a valid token and prevents duplicate bot initialization', () => {
+  it('does not start polling without a valid token and prevents duplicate bot initialization', async () => {
     stopBot('test');
     expect(startBotPolling(undefined)).toBeNull();
     expect(startBotPolling('your-telegram-bot-token')).toBeNull();
 
+    const setMyCommandsSpy = vi
+      .spyOn(Telegram.prototype, 'setMyCommands')
+      .mockResolvedValue(true);
     const launchSpy = vi
       .spyOn(Telegraf.prototype, 'launch')
       .mockResolvedValue(undefined as never);
@@ -475,10 +492,110 @@ describe('Telegram Bot Registration Flow', () => {
     expect(first).not.toBeNull();
     expect(second).toBe(first);
     expect(launchSpy).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      expect(setMyCommandsSpy).toHaveBeenCalledTimes(COMMAND_MENU_TARGETS.length);
+    });
 
     stopBot('test');
     expect(stopSpy).toHaveBeenCalledTimes(1);
+    setMyCommandsSpy.mockRestore();
     launchSpy.mockRestore();
     stopSpy.mockRestore();
+  });
+
+  it('registers localized Telegram menus via setMyCommands and maps 1:1 to working handlers', async () => {
+    const bot = new Telegraf('123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11');
+    const registeredCommands = new Set<string>();
+
+    const startSpy = vi.spyOn(bot, 'start').mockImplementation((...args) => {
+      registeredCommands.add('start');
+      return bot;
+    });
+    const helpSpy = vi.spyOn(bot, 'help').mockImplementation((...args) => {
+      registeredCommands.add('help');
+      return bot;
+    });
+    const commandSpy = vi.spyOn(bot, 'command').mockImplementation((cmd) => {
+      if (Array.isArray(cmd)) {
+        for (const item of cmd) {
+          registeredCommands.add(String(item));
+        }
+      } else {
+        registeredCommands.add(String(cmd));
+      }
+      return bot;
+    });
+
+    registerBotHandlers(bot);
+
+    const menuCommandNames = PAIRLY_BOT_COMMANDS.map((item) => item.command);
+    expect(menuCommandNames).toEqual([
+      'start',
+      'new_assessment',
+      'invitations',
+      'assessments',
+      'profile',
+      'language',
+      'myplan',
+      'plans',
+      'buy',
+      'payment',
+      'history',
+      'report',
+      'contactadmin',
+      'block',
+      'unblock',
+      'blocked',
+      'auth',
+      'templates',
+      'cancel',
+      'help',
+    ]);
+
+    for (const item of PAIRLY_BOT_COMMANDS) {
+      expect(registeredCommands.has(item.command)).toBe(true);
+      expect(item.command).toMatch(/^[a-z0-9_]{1,32}$/);
+      expect(item.descriptions.en.length).toBeGreaterThanOrEqual(3);
+      expect(item.descriptions.am.length).toBeGreaterThanOrEqual(3);
+      expect(item.descriptions.om.length).toBeGreaterThanOrEqual(3);
+    }
+    expect(registeredCommands.size).toBe(menuCommandNames.length);
+
+    startSpy.mockRestore();
+    helpSpy.mockRestore();
+    commandSpy.mockRestore();
+
+    const setMyCommandsSpy = vi
+      .spyOn(bot.telegram, 'setMyCommands')
+      .mockResolvedValue(true);
+
+    const results = await registerBotCommandMenu(bot);
+    expect(results).toHaveLength(4);
+    expect(results.every((entry) => entry.registered)).toBe(true);
+    expect(setMyCommandsSpy).toHaveBeenCalledTimes(4);
+
+    expect(setMyCommandsSpy).toHaveBeenNthCalledWith(
+      1,
+      expect.arrayContaining([
+        expect.objectContaining({ command: 'start' }),
+        expect.objectContaining({ command: 'profile' }),
+        expect.objectContaining({ command: 'language' }),
+      ]),
+      { scope: { type: 'default' } },
+    );
+    expect(setMyCommandsSpy).toHaveBeenNthCalledWith(2, expect.any(Array), {
+      scope: { type: 'default' },
+      language_code: 'en',
+    });
+    expect(setMyCommandsSpy).toHaveBeenNthCalledWith(3, expect.any(Array), {
+      scope: { type: 'default' },
+      language_code: 'am',
+    });
+    expect(setMyCommandsSpy).toHaveBeenNthCalledWith(4, expect.any(Array), {
+      scope: { type: 'default' },
+      language_code: 'om',
+    });
+
+    setMyCommandsSpy.mockRestore();
   });
 });

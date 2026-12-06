@@ -326,6 +326,11 @@ export interface BotMessages {
   multiSelectPromptHint: string;
   multiSelectSelectAtLeastOne: string;
   btnDoneSelectingOptions: string;
+  btnRegenerateQuestions: string;
+  questionsRegeneratedSummary: (
+    questionCount: number,
+    previewLines: string[],
+  ) => string;
 }
 
 export const LANGUAGE_SELECTION_PROMPT = [
@@ -364,17 +369,45 @@ const translations: Record<Language, BotMessages> = {
     resumingRegistration: (stepLabel: string) =>
       `Welcome back! You have an incomplete registration. Let's continue from: ${stepLabel}.`,
     registrationComplete: (displayName: string) =>
-      `Registration complete! Welcome to Pairly, ${displayName}.\n\nAvailable commands:\n/start — View your registration status\n/help — View available help`,
+      [
+        `Registration complete! Welcome to Pairly, ${displayName}.`,
+        '',
+        'Main Menu:',
+        'Tap the Telegram Menu button at the bottom-left to browse all Pairly commands, or jump right in:',
+        '• /new_assessment — Create a new compatibility assessment',
+        '• /invitations — Send, view, or manage invitations',
+        '• /assessments — Answer assessments and view results',
+        '• /profile — View or update your profile and AI summary',
+        '• /language — Change your preferred bot language',
+        '• /plans — Browse available assessment packages',
+        '• /help — Open full help',
+      ].join('\n'),
     welcomeBack: (displayName: string) =>
-      `Welcome back, ${displayName}! You are already registered on Pairly.\n\nAvailable commands:\n/start — View your welcome status\n/help — View available help`,
+      [
+        `Welcome back, ${displayName}! You are already registered on Pairly.`,
+        '',
+        'Main Menu:',
+        'Tap the Telegram Menu button at the bottom-left to browse all Pairly commands, or jump right in:',
+        '• /new_assessment — Create a new compatibility assessment',
+        '• /invitations — Send, view, or manage invitations',
+        '• /assessments — Answer assessments and view results',
+        '• /profile — View or update your profile and AI summary',
+        '• /language — Change your preferred bot language',
+        '• /plans — Browse available assessment packages',
+        '• /help — Open full help',
+      ].join('\n'),
     helpText: [
       'Pairly Bot Help',
       '',
+      'Tip: Tap the Telegram Menu button at the bottom-left anytime to open the full command menu.',
+      '',
       'Currently available commands:',
-      '/start — Register your profile, resume incomplete registration, or check your status',
+      '/start — Register your profile, resume incomplete registration, or open the main menu',
       '/new_assessment — Create a new compatibility assessment draft',
       '/invitations — Send, view, or revoke your assessment invitations',
       '/assessments — Answer active assessments, view results, or manage your assessment copies',
+      '/profile — View or edit your display name, AI profile, and protected change requests',
+      '/language — Change your preferred bot language',
       '/myplan — View your separate assessment allowance balances and active packages',
       '/plans — Browse available assessment packages in ETB',
       '/buy — Start a package purchase',
@@ -919,6 +952,14 @@ const translations: Record<Language, BotMessages> = {
     multiSelectSelectAtLeastOne:
       'Please select at least one option before continuing.',
     btnDoneSelectingOptions: 'Done / Next Question',
+    btnRegenerateQuestions: 'Regenerate Fresh Questions',
+    questionsRegeneratedSummary: (questionCount, previewLines) =>
+      [
+        `Fresh question set ready (${questionCount} questions):`,
+        ...previewLines.map((line, i) => `${i + 1}. ${line}`),
+        '',
+        'Tap "Regenerate Fresh Questions" anytime before sending, or send your invitation below.',
+      ].join('\n'),
   },
   [Language.AFAN_OROMO]: {
     languageName: 'Afan Oromo',
@@ -943,17 +984,45 @@ const translations: Record<Language, BotMessages> = {
     resumingRegistration: (stepLabel: string) =>
       `Baga nagaan deebitan! Galmeen keessan hin xumuramne. Bakka itti aanu irraa haa itti fufnu: ${stepLabel}.`,
     registrationComplete: (displayName: string) =>
-      `Galmeen keessan milkaaʼinaan xumurameera! Baga gara Pairly nagaan dhuftan, ${displayName}.\n\nAjajawwan jiran:\n/start — Haala galmee keessanii ilaaluuf\n/help — Gargaarsa argachuuf`,
+      [
+        `Galmeen keessan milkaaʼinaan xumurameera! Baga gara Pairly nagaan dhuftan, ${displayName}.`,
+        '',
+        'Menuu Guddaa:',
+        'Ajajawwan Pairly hunda argachuuf qabduu Menu Telegram gara bitaa gadii jiru tuqaa, ykn asirraa jalqabaa:',
+        '• /new_assessment — Qorannoo walsimannaa haaraa uumuu',
+        '• /invitations — Affeerraa erguu, ilaaluu fi bulchuu',
+        '• /assessments — Qorannoo deebisuu fi buʼaa ilaaluu',
+        '• /profile — Piroofaayilii fi odeeffannoo AI keessan ilaaluu ykn haaromsuu',
+        '• /language — Afaan boottii filattan jijjiiruu',
+        '• /plans — Paakeejiiwwan qorannoo jiran ilaaluu',
+        '• /help — Gargaarsa guutuu ilaaluu',
+      ].join('\n'),
     welcomeBack: (displayName: string) =>
-      `Baga nagaan deebitan, ${displayName}! Pairly irratti duraan galmooftaniittu.\n\nAjajawwan jiran:\n/start — Haala keessan ilaaluuf\n/help — Gargaarsa argachuuf`,
+      [
+        `Baga nagaan deebitan, ${displayName}! Pairly irratti duraan galmooftaniittu.`,
+        '',
+        'Menuu Guddaa:',
+        'Ajajawwan Pairly hunda argachuuf qabduu Menu Telegram gara bitaa gadii jiru tuqaa, ykn asirraa jalqabaa:',
+        '• /new_assessment — Qorannoo walsimannaa haaraa uumuu',
+        '• /invitations — Affeerraa erguu, ilaaluu fi bulchuu',
+        '• /assessments — Qorannoo deebisuu fi buʼaa ilaaluu',
+        '• /profile — Piroofaayilii fi odeeffannoo AI keessan ilaaluu ykn haaromsuu',
+        '• /language — Afaan boottii filattan jijjiiruu',
+        '• /plans — Paakeejiiwwan qorannoo jiran ilaaluu',
+        '• /help — Gargaarsa guutuu ilaaluu',
+      ].join('\n'),
     helpText: [
       'Gargaarsa Pairly Bot',
       '',
+      'Hubachiisa: Ajajawwan hunda dafanii argachuuf yeroo kamiyyuu qabduu Menu Telegram gara bitaa gadii jiru tuqaa.',
+      '',
       'Ajajawwan yeroo ammaa hojjetan:',
-      '/start — Galmee jalqabuu, galmee addaan cite itti fufuu, ykn haala keessan ilaaluuf',
+      '/start — Galmee jalqabuu, galmee addaan cite itti fufuu, ykn menuu guddaa banuu',
       '/new_assessment — Qorannoo walsimannaa haaraa uumuuf',
       '/invitations — Affeerraa erguu, ilaaluu ykn haquuf',
       '/assessments — Qorannoo ACTIVE deebisuuf, buʼaa ilaaluuf ykn koppii keessan haquuf',
+      '/profile — Piroofaayilii, odeeffannoo AI fi gaaffii jijjiirraa mirkaneessaa ilaaluuf',
+      '/language — Afaan boottii filattan jijjiiruuf',
       '/myplan — Baayʼina hayyamaa fi paakeejiiwwan keessan ilaaluuf',
       '/plans — Paakeejiiwwan qorannoo ETB dhaan jiran ilaaluuf',
       '/buy — Bittaa paakeejii haaraa jalqabuuf',
@@ -1494,6 +1563,14 @@ const translations: Record<Language, BotMessages> = {
     multiSelectSelectAtLeastOne:
       'Maaloo osoo hin itti fufin dura yoo xiqqaate filannoo tokko filadhaa.',
     btnDoneSelectingOptions: 'Xumuri / Gaaffii Itti Aanu',
+    btnRegenerateQuestions: 'Gaaffilee Haaraa Deebisi',
+    questionsRegeneratedSummary: (questionCount, previewLines) =>
+      [
+        `Tuutni gaaffilee haaraan qophaaʼeera (gaaffilee ${questionCount}):`,
+        ...previewLines.map((line, i) => `${i + 1}. ${line}`),
+        '',
+        'Affeerraa osoo hin ergin dura yeroo barbaaddan "Gaaffilee Haaraa Deebisi" tuquu dandeessu, ykn gadiin affeerraa ergaa.',
+      ].join('\n'),
   },
   [Language.AMHARIC]: {
     languageName: 'አማርኛ',
@@ -1518,17 +1595,45 @@ const translations: Record<Language, BotMessages> = {
     resumingRegistration: (stepLabel: string) =>
       `እንኳን በደህና ተመለሱ! ያልተጠናቀቀ ምዝገባ አለዎት። ከዚህ ደረጃ እንቀጥል፦ ${stepLabel}።`,
     registrationComplete: (displayName: string) =>
-      `ምዝገባዎ በተሳካ ሁኔታ ተጠናቋል! ወደ Pairly እንኳን በደህና መጡ፣ ${displayName}።\n\nያሉ ትዕዛዞች፦\n/start — የምዝገባ ሁኔታዎን ለማየት\n/help — እገዛ ለማግኘት`,
+      [
+        `ምዝገባዎ በተሳካ ሁኔታ ተጠናቋል! ወደ Pairly እንኳን በደህና መጡ፣ ${displayName}።`,
+        '',
+        'ዋና ሜኑ፦',
+        'ሁሉንም የPairly ትዕዛዞች ለማግኘት ከታች በግራ በኩል ያለውን የTelegram Menu ቁልፍ ይጫኑ ወይም ከእነዚህ ይጀምሩ፦',
+        '• /new_assessment — አዲስ የግምገማ ጥያቄ ለመፍጠር',
+        '• /invitations — ግብዣዎችን ለመላክ እና ለማስተዳደር',
+        '• /assessments — ግምገማዎችን ለመመለስ እና ውጤት ለማየት',
+        '• /profile — መገለጫዎን እና የAI መረጃዎን ለማየት እና ለማዘመን',
+        '• /language — የቦቱን ቋንቋ ለመቀየር',
+        '• /plans — የግምገማ ጥቅሎችን ለማየት',
+        '• /help — ሙሉ እገዛ ለማየት',
+      ].join('\n'),
     welcomeBack: (displayName: string) =>
-      `እንኳን በደህና ተመለሱ፣ ${displayName}! ቀድመው በPairly ተመዝግበዋል።\n\nያሉ ትዕዛዞች፦\n/start — ሁኔታዎን ለማየት\n/help — እገዛ ለማግኘት`,
+      [
+        `እንኳን በደህና ተመለሱ፣ ${displayName}! ቀድመው በPairly ተመዝግበዋል።`,
+        '',
+        'ዋና ሜኑ፦',
+        'ሁሉንም የPairly ትዕዛዞች ለማግኘት ከታች በግራ በኩል ያለውን የTelegram Menu ቁልፍ ይጫኑ ወይም ከእነዚህ ይጀምሩ፦',
+        '• /new_assessment — አዲስ የግምገማ ጥያቄ ለመፍጠር',
+        '• /invitations — ግብዣዎችን ለመላክ እና ለማስተዳደር',
+        '• /assessments — ግምገማዎችን ለመመለስ እና ውጤት ለማየት',
+        '• /profile — መገለጫዎን እና የAI መረጃዎን ለማየት እና ለማዘመን',
+        '• /language — የቦቱን ቋንቋ ለመቀየር',
+        '• /plans — የግምገማ ጥቅሎችን ለማየት',
+        '• /help — ሙሉ እገዛ ለማየት',
+      ].join('\n'),
     helpText: [
       'የPairly ቦት እገዛ',
       '',
+      'ጠቃሚ ምክር፦ ሁሉንም ትዕዛዞች በፍጥነት ለማየት ከታች በግራ በኩል ያለውን የTelegram Menu ቁልፍ ይጫኑ።',
+      '',
       'በአሁኑ ጊዜ ያሉ ትዕዛዞች፦',
-      '/start — መለያ ለመመዝገብ፣ ያልተጠናቀቀ ምዝገባ ለመቀጠል ወይም ሁኔታዎን ለማየት',
+      '/start — መለያ ለመመዝገብ፣ ያልተጠናቀቀ ምዝገባ ለመቀጠል ወይም ዋናውን ሜኑ ለመክፈት',
       '/new_assessment — አዲስ የግምገማ ረቂቅ ለመፍጠር',
       '/invitations — ግብዣዎችን ለመላክ፣ ለማየት ወይም ለመሰረዝ',
       '/assessments — የACTIVE ግምገማዎችን ለመመለስ፣ ውጤት ለማየት ወይም ቅጂዎን ለመሰረዝ',
+      '/profile — መገለጫዎን፣ የAI መረጃዎን እና የለውጥ ጥያቄዎችን ለማስተዳደር',
+      '/language — የቦቱን ተመራጭ ቋንቋ ለመቀየር',
       '/myplan — ቀሪ የግምገማ ፈቃዶችዎን እና ንቁ ጥቅሎችን (Packages) ለማየት',
       '/plans — በETB የሚገኙ የግምገማ ጥቅሎችን ለማየት',
       '/buy — አዲስ የጥቅል ግዢ ለመጀመር',
@@ -1541,7 +1646,7 @@ const translations: Record<Language, BotMessages> = {
       '/blocked — ያገዷቸውን ተጠቃሚዎች ለማየት',
       '/auth — ለAPI አንድ ጊዜ ብቻ የሚያገለግል የማረጋገጫ ኮድ ለማግኘት',
       '/templates — የተቀመጡ የግል ጥያቄ አብነቶችን (Templates) ለማየት እና ለመጠቀም',
-      '/cancel — የግምገማ ፈጠራ ሂደቱን ለመሰረዝ',
+      '/cancel — በሂደት ላይ ያለውን ተግባር ለመሰረዝ',
       '/help — ይህን የእገዛ መልዕክት ለማሳየት',
       '',
       'ማሳሰቢያ፦',
@@ -2069,6 +2174,14 @@ const translations: Record<Language, BotMessages> = {
     multiSelectSelectAtLeastOne:
       'እባክዎ ከመቀጠልዎ በፊት ቢያንስ አንድ ምርጫ ይምረጡ።',
     btnDoneSelectingOptions: 'ጨርሻለሁ / ቀጣይ ጥያቄ',
+    btnRegenerateQuestions: 'አዲስ ጥያቄዎችን እንደገና አምንጭ',
+    questionsRegeneratedSummary: (questionCount, previewLines) =>
+      [
+        `አዲስ የጥያቄ ስብስብ ተዘጋጅቷል (${questionCount} ጥያቄዎች)፦`,
+        ...previewLines.map((line, i) => `${i + 1}. ${line}`),
+        '',
+        'ግብዣውን ከመላክዎ በፊት "አዲስ ጥያቄዎችን እንደገና አምንጭ" መጫን ወይም ከታች ግብዣውን መላክ ይችላሉ።',
+      ].join('\n'),
   },
 };
 

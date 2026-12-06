@@ -1,6 +1,7 @@
 import { Telegraf } from 'telegraf';
 import { env } from '../config/env';
 import { logger } from '../config/logger';
+import { registerBotCommandMenu } from './commands';
 import { registerBotHandlers } from './handlers';
 import { registerNotificationBot } from './notifications';
 
@@ -79,6 +80,13 @@ export function startBotPolling(
   const bot = createBot(token);
   botInstance = bot;
   registerNotificationBot(bot);
+
+  void registerBotCommandMenu(bot).catch((err: unknown) => {
+    logger.warn(
+      { errorMessage: err instanceof Error ? err.message : 'Command menu sync failed' },
+      'Telegram bot command menu registration failed',
+    );
+  });
 
   bot.launch().catch((err: unknown) => {
     logger.error(

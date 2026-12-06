@@ -99,6 +99,23 @@ import {
   handleSkipPersonalMessageAction,
   handleStartSendInvitationAction,
 } from './invitationHandlers';
+import {
+  clearSoloGameDraft,
+  handleDeleteSoloSessionAction,
+  handleOpenDailyQuestionAction,
+  handlePickWouldYouRatherAction,
+  handlePlayTogetherComingSoonAction,
+  handleSkipQuickFireAction,
+  handleSkipWouldYouRatherAction,
+  handleSoloDailyHistoryAction,
+  handleSoloGameTextInput,
+  handleSoloHistoryAction,
+  handleSoloMenuCommand,
+  handleSoloSessionDetailAction,
+  handleStartDailyAnswerAction,
+  handleStartQuickFireAction,
+  handleStartWouldYouRatherAction,
+} from './soloGameHandlers';
 import { registrationService } from './registration.service';
 
 interface TelegramIdentity {
@@ -231,7 +248,12 @@ export async function handleStartCommand(ctx: Context): Promise<void> {
       await ctx.reply(messages.accountInactiveNotice);
       return;
     }
-    await ctx.reply(messages.welcomeBack(result.user.displayName));
+    await ctx.reply(
+      messages.welcomeBack(result.user.displayName),
+      Markup.inlineKeyboard([
+        [Markup.button.callback(messages.btnPlaySoloGames, 'solo:menu')],
+      ]),
+    );
     return;
   }
 
@@ -435,6 +457,7 @@ export async function handleTextMessage(ctx: Context, text: string): Promise<voi
       clearInvitationDraft(identity.telegramId);
       clearAnsweringSession(identity.telegramId);
       clearProfileDraft(identity.telegramId);
+      clearSoloGameDraft(identity.telegramId);
       await ctx.reply(
         getBotMessages(state.user.preferredLanguage).accountInactiveNotice,
       );
@@ -442,6 +465,15 @@ export async function handleTextMessage(ctx: Context, text: string): Promise<voi
     }
 
     if (!trimmed.startsWith('/')) {
+      const handledBySoloGame = await handleSoloGameTextInput(
+        ctx,
+        identity.telegramId,
+        trimmed,
+      );
+      if (handledBySoloGame) {
+        return;
+      }
+
       const handledByProfileWizard = await handleProfileWizardTextInput(
         ctx,
         identity.telegramId,
@@ -539,7 +571,12 @@ export async function handleTextMessage(ctx: Context, text: string): Promise<voi
     }
 
     const userMessages = getBotMessages(result.user.preferredLanguage);
-    await ctx.reply(userMessages.registrationComplete(result.user.displayName));
+    await ctx.reply(
+      userMessages.registrationComplete(result.user.displayName),
+      Markup.inlineKeyboard([
+        [Markup.button.callback(userMessages.btnPlaySoloGames, 'solo:menu')],
+      ]),
+    );
     return;
   }
 
@@ -563,6 +600,7 @@ export async function handleUnexpectedNonTextMessage(ctx: Context): Promise<void
   if (state.kind === 'REGISTERED') {
     if (state.user.accountStatus !== AccountStatus.ACTIVE) {
       clearBillingDraft(identity.telegramId);
+      clearSoloGameDraft(identity.telegramId);
       await ctx.reply(
         getBotMessages(state.user.preferredLanguage).accountInactiveNotice,
       );
@@ -640,6 +678,7 @@ export function registerBotHandlers(bot: Telegraf): void {
       clearInvitationDraft(identity.telegramId);
       clearAnsweringSession(identity.telegramId);
       clearProfileDraft(identity.telegramId);
+      clearSoloGameDraft(identity.telegramId);
       await handleCancelWizardCommand(ctx, identity.telegramId);
     } catch (err) {
       await safeReplyError(ctx, err);
@@ -919,6 +958,206 @@ export function registerBotHandlers(bot: Telegraf): void {
       const identity = extractTelegramIdentity(ctx);
       if (!identity) return;
       await handleAssessmentsCommand(ctx, identity.telegramId);
+    } catch (err) {
+      await safeReplyError(ctx, err);
+    }
+  });
+
+  bot.command('games', async (ctx) => {
+    try {
+      const identity = extractTelegramIdentity(ctx);
+      if (!identity) return;
+      await handleSoloMenuCommand(ctx, identity.telegramId);
+    } catch (err) {
+      await safeReplyError(ctx, err);
+    }
+  });
+
+  bot.action('solo:menu', async (ctx) => {
+    try {
+      await safeAnswerCallbackQuery(ctx);
+      const identity = extractTelegramIdentity(ctx);
+      if (!identity) return;
+      await handleSoloMenuCommand(ctx, identity.telegramId);
+    } catch (err) {
+      await safeReplyError(ctx, err);
+    }
+  });
+
+  bot.action('solo:qf', async (ctx) => {
+    try {
+      await safeAnswerCallbackQuery(ctx);
+      const identity = extractTelegramIdentity(ctx);
+      if (!identity) return;
+      await handleStartQuickFireAction(ctx, identity.telegramId, false);
+    } catch (err) {
+      await safeReplyError(ctx, err);
+    }
+  });
+
+  bot.action('solo:qf_new', async (ctx) => {
+    try {
+      await safeAnswerCallbackQuery(ctx);
+      const identity = extractTelegramIdentity(ctx);
+      if (!identity) return;
+      await handleStartQuickFireAction(ctx, identity.telegramId, true);
+    } catch (err) {
+      await safeReplyError(ctx, err);
+    }
+  });
+
+  bot.action(/^solo:qf_s:([0-9a-fA-F-]{36})$/, async (ctx) => {
+    try {
+      await safeAnswerCallbackQuery(ctx);
+      const identity = extractTelegramIdentity(ctx);
+      if (!identity) return;
+      await handleSkipQuickFireAction(ctx, identity.telegramId, ctx.match[1]!);
+    } catch (err) {
+      await safeReplyError(ctx, err);
+    }
+  });
+
+  bot.action('solo:wyr', async (ctx) => {
+    try {
+      await safeAnswerCallbackQuery(ctx);
+      const identity = extractTelegramIdentity(ctx);
+      if (!identity) return;
+      await handleStartWouldYouRatherAction(ctx, identity.telegramId);
+    } catch (err) {
+      await safeReplyError(ctx, err);
+    }
+  });
+
+  bot.action('solo:wyr_new', async (ctx) => {
+    try {
+      await safeAnswerCallbackQuery(ctx);
+      const identity = extractTelegramIdentity(ctx);
+      if (!identity) return;
+      await handleStartWouldYouRatherAction(ctx, identity.telegramId, {
+        startFresh: true,
+      });
+    } catch (err) {
+      await safeReplyError(ctx, err);
+    }
+  });
+
+  bot.action(/^solo:wyr_n:([0-9a-fA-F-]{36})$/, async (ctx) => {
+    try {
+      await safeAnswerCallbackQuery(ctx);
+      const identity = extractTelegramIdentity(ctx);
+      if (!identity) return;
+      await handleStartWouldYouRatherAction(ctx, identity.telegramId, {
+        sessionId: ctx.match[1]!,
+      });
+    } catch (err) {
+      await safeReplyError(ctx, err);
+    }
+  });
+
+  bot.action(/^solo:wyr_p:([0-9a-fA-F-]{36}):(A|B)$/, async (ctx) => {
+    try {
+      await safeAnswerCallbackQuery(ctx);
+      const identity = extractTelegramIdentity(ctx);
+      if (!identity) return;
+      const choiceKey = ctx.match[2] === 'A' ? 'CHOICE_A' : 'CHOICE_B';
+      await handlePickWouldYouRatherAction(
+        ctx,
+        identity.telegramId,
+        ctx.match[1]!,
+        choiceKey,
+      );
+    } catch (err) {
+      await safeReplyError(ctx, err);
+    }
+  });
+
+  bot.action(/^solo:wyr_s:([0-9a-fA-F-]{36})$/, async (ctx) => {
+    try {
+      await safeAnswerCallbackQuery(ctx);
+      const identity = extractTelegramIdentity(ctx);
+      if (!identity) return;
+      await handleSkipWouldYouRatherAction(
+        ctx,
+        identity.telegramId,
+        ctx.match[1]!,
+      );
+    } catch (err) {
+      await safeReplyError(ctx, err);
+    }
+  });
+
+  bot.action('solo:daily', async (ctx) => {
+    try {
+      await safeAnswerCallbackQuery(ctx);
+      const identity = extractTelegramIdentity(ctx);
+      if (!identity) return;
+      await handleOpenDailyQuestionAction(ctx, identity.telegramId);
+    } catch (err) {
+      await safeReplyError(ctx, err);
+    }
+  });
+
+  bot.action('solo:daily_ans', async (ctx) => {
+    try {
+      await safeAnswerCallbackQuery(ctx);
+      const identity = extractTelegramIdentity(ctx);
+      if (!identity) return;
+      await handleStartDailyAnswerAction(ctx, identity.telegramId);
+    } catch (err) {
+      await safeReplyError(ctx, err);
+    }
+  });
+
+  bot.action('solo:hist', async (ctx) => {
+    try {
+      await safeAnswerCallbackQuery(ctx);
+      const identity = extractTelegramIdentity(ctx);
+      if (!identity) return;
+      await handleSoloHistoryAction(ctx, identity.telegramId);
+    } catch (err) {
+      await safeReplyError(ctx, err);
+    }
+  });
+
+  bot.action('solo:hist_d', async (ctx) => {
+    try {
+      await safeAnswerCallbackQuery(ctx);
+      const identity = extractTelegramIdentity(ctx);
+      if (!identity) return;
+      await handleSoloDailyHistoryAction(ctx, identity.telegramId);
+    } catch (err) {
+      await safeReplyError(ctx, err);
+    }
+  });
+
+  bot.action(/^solo:hv:([0-9a-fA-F-]{36})$/, async (ctx) => {
+    try {
+      await safeAnswerCallbackQuery(ctx);
+      const identity = extractTelegramIdentity(ctx);
+      if (!identity) return;
+      await handleSoloSessionDetailAction(ctx, identity.telegramId, ctx.match[1]!);
+    } catch (err) {
+      await safeReplyError(ctx, err);
+    }
+  });
+
+  bot.action(/^solo:hd:([0-9a-fA-F-]{36})$/, async (ctx) => {
+    try {
+      await safeAnswerCallbackQuery(ctx);
+      const identity = extractTelegramIdentity(ctx);
+      if (!identity) return;
+      await handleDeleteSoloSessionAction(ctx, identity.telegramId, ctx.match[1]!);
+    } catch (err) {
+      await safeReplyError(ctx, err);
+    }
+  });
+
+  bot.action('solo:pt_soon', async (ctx) => {
+    try {
+      await safeAnswerCallbackQuery(ctx);
+      const identity = extractTelegramIdentity(ctx);
+      if (!identity) return;
+      await handlePlayTogetherComingSoonAction(ctx, identity.telegramId);
     } catch (err) {
       await safeReplyError(ctx, err);
     }

@@ -47,6 +47,14 @@ export const PAIRLY_BOT_COMMANDS: readonly PairlyCommandDefinition[] = [
     },
   },
   {
+    command: 'games',
+    descriptions: {
+      en: 'Play Solo games and answer today’s Daily Question',
+      am: 'የግል (Solo) ጨዋታዎችን ይጫወቱ እና የዕለቱን ጥያቄ ይመልሱ',
+      om: 'Taphoota kophaa taphadhaa fi gaaffii guyyaa deebisaa',
+    },
+  },
+  {
     command: 'profile',
     descriptions: {
       en: 'View or update your profile and AI summary',

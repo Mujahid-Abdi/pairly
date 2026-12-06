@@ -149,6 +149,23 @@ enum GameContentTone {
   THOUGHTFUL
 }
 
+enum GameSessionMode {
+  SOLO
+}
+
+enum GameSessionStatus {
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+}
+
+enum GameAnswerStatus {
+  PENDING
+  ANSWERED
+  SKIPPED
+  TIMED_OUT
+}
+
 enum ParticipantRole {
   CREATOR
   INVITED
@@ -384,6 +401,8 @@ model User {
   aiGenerationBatches       AiGenerationBatch[]    @relation("AiBatchRequestedByUser")
   personalizedQuestions     PersonalizedQuestion[]
   createdGameQuestions      GameQuestion[]         @relation("GameQuestionCreatedByUser")
+  gameSessions              GameSession[]
+  gameAnswers               GameAnswer[]
 
   @@index([telegramUsername])
   @@index([accountStatus])
@@ -1769,6 +1788,7 @@ model GameQuestion {
   moderationRecords GameModerationRecord[]
   dailySelections DailyGameQuestionSelection[]
   challengeItems  DailyChallengeItem[]
+  gameAnswers     GameAnswer[]
 
   @@index([gameType, moderationStatus, isActive])
   @@index([categoryId])
@@ -1889,4 +1909,53 @@ model DailyGameQuestionSelection {
 
   @@unique([dateKey, language])
   @@index([gameQuestionId, createdAt])
+}
+
+model GameSession {
+  id                      String            @id @default(uuid()) @db.Uuid
+  userId                  String            @db.Uuid
+  gameType                GameType
+  mode                    GameSessionMode   @default(SOLO)
+  language                Language
+  status                  GameSessionStatus @default(IN_PROGRESS)
+  targetCount             Int               @default(1)
+  currentOrder            Int               @default(1)
+  perQuestionTimerSeconds Int?
+  startedAt               DateTime          @default(now()) @db.Timestamptz(6)
+  completedAt             DateTime?         @db.Timestamptz(6)
+  createdAt               DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt               DateTime          @updatedAt @db.Timestamptz(6)
+
+  user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answers GameAnswer[]
+
+  @@index([userId, gameType, status])
+  @@index([userId, createdAt])
+}
+
+model GameAnswer {
+  id                String           @id @default(uuid()) @db.Uuid
+  sessionId         String           @db.Uuid
+  userId            String           @db.Uuid
+  gameQuestionId    String           @db.Uuid
+  questionOrder     Int
+  selectedChoiceKey String?
+  textAnswer        String?
+  answerStatus      GameAnswerStatus @default(PENDING)
+  startedAt         DateTime         @default(now()) @db.Timestamptz(6)
+  timerDeadlineAt   DateTime?        @db.Timestamptz(6)
+  completedAt       DateTime?        @db.Timestamptz(6)
+  dateKey           String?
+  createdAt         DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime         @updatedAt @db.Timestamptz(6)
+
+  session      GameSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gameQuestion GameQuestion @relation(fields: [gameQuestionId], references: [id], onDelete: Restrict)
+
+  @@unique([sessionId, gameQuestionId])
+  @@unique([sessionId, questionOrder])
+  @@index([userId, gameQuestionId])
+  @@index([userId, dateKey])
+  @@index([sessionId, answerStatus, questionOrder])
 }

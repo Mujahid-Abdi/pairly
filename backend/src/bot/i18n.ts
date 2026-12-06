@@ -331,6 +331,77 @@ export interface BotMessages {
     questionCount: number,
     previewLines: string[],
   ) => string;
+  btnPlaySoloGames: string;
+  soloMenuTitle: string;
+  btnSoloQuickFire: string;
+  btnSoloWouldYouRather: string;
+  btnSoloDailyQuestion: string;
+  btnSoloHistory: string;
+  btnSoloPlayTogetherSoon: string;
+  soloPlayTogetherComingSoon: string;
+  soloGameLabelQuickFire: string;
+  soloGameLabelWouldYouRather: string;
+  soloGameLabelDailyQuestion: string;
+  soloNoQuestionsInLanguage: (gameLabel: string, languageLabel: string) => string;
+  soloQuickFireResumedNotice: string;
+  soloQuickFireStartedNotice: (totalQuestions: number, timerSeconds: number) => string;
+  soloQuickFirePrompt: (
+    index: number,
+    total: number,
+    questionText: string,
+    remainingSeconds: number,
+  ) => string;
+  soloQuickFireTimedOutNotice: string;
+  soloQuickFireSavedNotice: string;
+  soloQuickFireAlreadyProcessedNotice: string;
+  soloQuickFirePlayfulNotes: string[];
+  soloQuickFireSummary: (
+    summary: {
+      totalQuestions: number;
+      answeredCount: number;
+      skippedCount: number;
+      timedOutCount: number;
+    },
+    playfulNote: string,
+  ) => string;
+  soloWouldYouRatherPrompt: (roundNumber: number, questionText: string) => string;
+  soloWouldYouRatherReactions: string[];
+  soloWouldYouRatherChosen: (choiceLabel: string, reaction: string) => string;
+  soloWouldYouRatherExhausted: (answeredCount: number) => string;
+  btnSoloPlayAgain: string;
+  btnSoloViewAnswers: string;
+  btnSoloBackToMenu: string;
+  btnSoloSkip: string;
+  btnSoloNextQuestion: string;
+  soloDailyQuestionPrompt: (dateKey: string, questionText: string) => string;
+  soloDailyQuestionAlreadyAnswered: (
+    dateKey: string,
+    questionText: string,
+    savedAnswer: string,
+  ) => string;
+  btnSoloAnswerDailyQuestion: string;
+  soloDailyAnswerAskText: (questionText: string) => string;
+  soloDailyAnswerSaved: (dateKey: string, textAnswer: string) => string;
+  soloDailyAnswerMismatch: string;
+  soloTextAnswerRequired: string;
+  soloHistoryHeader: string;
+  soloHistoryEmpty: string;
+  btnSoloViewDailyHistory: string;
+  soloDailyHistoryHeader: string;
+  soloDailyHistoryEmpty: string;
+  soloSessionDetailHeader: (
+    gameLabel: string,
+    statusLabel: string,
+    dateText: string,
+  ) => string;
+  btnSoloDeleteSession: string;
+  soloSessionDeletedNotice: string;
+  soloSessionStatusCompleted: string;
+  soloSessionStatusInProgress: string;
+  soloSessionStatusAbandoned: string;
+  soloAnswerStatusAnswered: string;
+  soloAnswerStatusSkipped: string;
+  soloAnswerStatusTimedOut: string;
 }
 
 export const LANGUAGE_SELECTION_PROMPT = [
@@ -960,6 +1031,128 @@ const translations: Record<Language, BotMessages> = {
         '',
         'Tap "Regenerate Fresh Questions" anytime before sending, or send your invitation below.',
       ].join('\n'),
+    btnPlaySoloGames: '🎮 Play Solo Games',
+    soloMenuTitle:
+      'PAIRLY — What would you like to play?\n\nJump into a quick entertainment game on your own anytime — no partner needed:',
+    btnSoloQuickFire: '⚡ Quick Fire',
+    btnSoloWouldYouRather: '🤔 Would You Rather?',
+    btnSoloDailyQuestion: '🌟 Daily Question',
+    btnSoloHistory: '📚 My Game History',
+    btnSoloPlayTogetherSoon: '👥 Play Together — Coming Soon',
+    soloPlayTogetherComingSoon:
+      '👥 Play Together is coming soon! For now, enjoy Quick Fire, Would You Rather?, and Today’s Daily Question in Solo Mode.',
+    soloGameLabelQuickFire: 'Quick Fire',
+    soloGameLabelWouldYouRather: 'Would You Rather?',
+    soloGameLabelDailyQuestion: 'Daily Question',
+    soloNoQuestionsInLanguage: (gameLabel, languageLabel) =>
+      `${gameLabel} does not have active approved questions available in ${languageLabel} right now. You can switch languages with /language or try another game.`,
+    soloQuickFireResumedNotice:
+      'Resuming your unfinished Quick Fire round right where you left off!',
+    soloQuickFireStartedNotice: (totalQuestions, timerSeconds) =>
+      `⚡ Quick Fire Solo started! ${totalQuestions} rapid-fire questions (~${timerSeconds}s per question). Send your answer as a text message or tap Skip.`,
+    soloQuickFirePrompt: (index, total, questionText, remainingSeconds) =>
+      [
+        `⚡ Question ${index}/${total} (${remainingSeconds}s left on the clock)`,
+        '',
+        questionText,
+        '',
+        'Reply with a quick answer or tap Skip Question:',
+      ].join('\n'),
+    soloQuickFireTimedOutNotice:
+      '⏰ Time ran out on that question! Moving straight to the next one.',
+    soloQuickFireSavedNotice: '⚡ Locked in!',
+    soloQuickFireAlreadyProcessedNotice:
+      'That question was already answered, skipped, or timed out — showing your latest progress.',
+    soloQuickFirePlayfulNotes: [
+      'Speed-round reflexes unlocked! Not a single overthought syllable.',
+      'Fast, fearless, and zero filter — love that energy.',
+      'Look at you flying through those prompts like a pro.',
+    ],
+    soloQuickFireSummary: (summary, playfulNote) =>
+      [
+        '⚡ Quick Fire Complete!',
+        '',
+        `• Questions: ${summary.totalQuestions}`,
+        `• Answered: ${summary.answeredCount}`,
+        `• Skipped: ${summary.skippedCount}`,
+        `• Timed out: ${summary.timedOutCount}`,
+        '',
+        playfulNote,
+      ].join('\n'),
+    soloWouldYouRatherPrompt: (roundNumber, questionText) =>
+      [
+        `🤔 Would You Rather? — Round ${roundNumber}`,
+        '',
+        questionText,
+        '',
+        'Pick one choice below or tap Skip:',
+      ].join('\n'),
+    soloWouldYouRatherReactions: [
+      'Bold pick! Respect the commitment.',
+      'Zero hesitation — that says a lot about your vibe.',
+      'Chaotic good energy right there.',
+      'Honestly? Solid choice. Very defending-your-honor energy.',
+    ],
+    soloWouldYouRatherChosen: (choiceLabel, reaction) =>
+      `✅ You chose: ${choiceLabel}\n\n${reaction}`,
+    soloWouldYouRatherExhausted: (answeredCount) =>
+      `🎉 You reached the end of this Would You Rather? round (${answeredCount} choices saved in this session)!`,
+    btnSoloPlayAgain: '🔄 Play Again',
+    btnSoloViewAnswers: '👀 View My Answers',
+    btnSoloBackToMenu: '🎮 Solo Menu',
+    btnSoloSkip: '⏭ Skip Question',
+    btnSoloNextQuestion: '➡️ Next Question',
+    soloDailyQuestionPrompt: (dateKey, questionText) =>
+      [
+        `🌟 Today’s Daily Question (${dateKey})`,
+        '',
+        questionText,
+        '',
+        'Tap below to write your answer for today:',
+      ].join('\n'),
+    soloDailyQuestionAlreadyAnswered: (dateKey, questionText, savedAnswer) =>
+      [
+        `🌟 Daily Question (${dateKey}) — Already Answered`,
+        '',
+        `Question: ${questionText}`,
+        `Your saved answer: ${savedAnswer}`,
+        '',
+        'Come back tomorrow for a brand-new Daily Question!',
+      ].join('\n'),
+    btnSoloAnswerDailyQuestion: '✍️ Answer Today’s Question',
+    soloDailyAnswerAskText: (questionText) =>
+      [
+        '🌟 Write your answer for today’s Daily Question:',
+        '',
+        questionText,
+        '',
+        'Send a text message with your answer (or /cancel to back out).',
+      ].join('\n'),
+    soloDailyAnswerSaved: (dateKey, textAnswer) =>
+      `🌟 Saved for ${dateKey}!\n\nYour answer: ${textAnswer}`,
+    soloDailyAnswerMismatch:
+      'That Daily Question expired or rolled over to a new day. Opening today’s Daily Question now...',
+    soloTextAnswerRequired:
+      'Please send a non-empty text answer (up to 500 characters, not starting with /).',
+    soloHistoryHeader:
+      '📚 Your Solo Game History\n\nSelect any session below to view saved answers or remove it from your history:',
+    soloHistoryEmpty:
+      '📚 You do not have any saved Solo Game sessions yet. Tap a game below to start playing!',
+    btnSoloViewDailyHistory: '🌟 Daily Question Archive',
+    soloDailyHistoryHeader: '🌟 Your Saved Daily Question Answers:',
+    soloDailyHistoryEmpty:
+      'You have not answered any Daily Questions yet.',
+    soloSessionDetailHeader: (gameLabel, statusLabel, dateText) =>
+      `📚 ${gameLabel} (${statusLabel}) — ${dateText}`,
+    btnSoloDeleteSession: '🗑 Delete This Session',
+    soloSessionDeletedNotice:
+      'Session deleted from your history.',
+    soloSessionStatusCompleted: 'Completed',
+    soloSessionStatusInProgress: 'In Progress',
+    soloSessionStatusAbandoned: 'Abandoned',
+    soloAnswerStatusAnswered: 'Answered',
+    soloAnswerStatusSkipped: 'Skipped',
+    soloAnswerStatusTimedOut: 'Timed out',
   },
   [Language.AFAN_OROMO]: {
     languageName: 'Afan Oromo',
@@ -1571,6 +1764,128 @@ const translations: Record<Language, BotMessages> = {
         '',
         'Affeerraa osoo hin ergin dura yeroo barbaaddan "Gaaffilee Haaraa Deebisi" tuquu dandeessu, ykn gadiin affeerraa ergaa.',
       ].join('\n'),
+    btnPlaySoloGames: '🎮 Taphoota Kophaa Taphadhaa',
+    soloMenuTitle:
+      'PAIRLY — Maal taphachuu barbaaddu?\n\nYeroo barbaaddanitti kophaa keessan tapha gammachuu taphadhaa — hiriyaan hin barbaachisu:',
+    btnSoloQuickFire: '⚡ Quick Fire (Ariifataa)',
+    btnSoloWouldYouRather: '🤔 Kam Filatta?',
+    btnSoloDailyQuestion: '🌟 Gaaffii Guyyaa',
+    btnSoloHistory: '📚 Seenaa Taphaa Koo',
+    btnSoloPlayTogetherSoon: '👥 Waliin Taphadhaa — Dhiyootti',
+    soloPlayTogetherComingSoon:
+      '👥 Waliin Taphadhaa dhiyootti ni dhufa! Ammaaf taphoota Quick Fire, Kam Filatta?, fi Gaaffii Guyyaa kophaa keessan itti gammadaa.',
+    soloGameLabelQuickFire: 'Quick Fire',
+    soloGameLabelWouldYouRather: 'Kam Filatta?',
+    soloGameLabelDailyQuestion: 'Gaaffii Guyyaa',
+    soloNoQuestionsInLanguage: (gameLabel, languageLabel) =>
+      `Yeroo ammaa taphni ${gameLabel} gaaffilee mirkanaaʼan Afaan ${languageLabel} tiin qophaaʼan hin qabu. Ajaja /language fayyadamuun afaan jijjiiruu ykn tapha biraa yaaluu dandeessu.`,
+    soloQuickFireResumedNotice:
+      'Tapha Quick Fire duraan hin xumuramne bakka dhaabdan irraa itti fufaa jirtu!',
+    soloQuickFireStartedNotice: (totalQuestions, timerSeconds) =>
+      `⚡ Taphni Quick Fire jalqabeera! Gaaffilee ariifatoo ${totalQuestions} (tokkoon tokkoon ~sekondii ${timerSeconds}). Deebii keessan barreeffamaan ergaa ykn Irra Darbi tuqaa.`,
+    soloQuickFirePrompt: (index, total, questionText, remainingSeconds) =>
+      [
+        `⚡ Gaaffii ${index}/${total} (sekondiin ${remainingSeconds} hafeera)`,
+        '',
+        questionText,
+        '',
+        'Deebii gabaabaa barreessaa ergaa ykn Irra Darbi tuqaa:',
+      ].join('\n'),
+    soloQuickFireTimedOutNotice:
+      '⏰ Yeroon gaaffii sanaa dhumeera! Gara gaaffii itti aanutti darbaa jirra.',
+    soloQuickFireSavedNotice: '⚡ Galmaaʼeera!',
+    soloQuickFireAlreadyProcessedNotice:
+      'Gaaffiin sun duraan deebifameera, irra darbameera, ykn yeroon isaa dhumeera — haala haaraa mulʼisaa jirra.',
+    soloQuickFirePlayfulNotes: [
+      'Deebii ariifataa fi onnee qabu — yaada baayʼee osoo hin dheeressin!',
+      'Ariifataa fi qajeelaa — anniisaa bareedaa akkanaa itti fufaa!',
+      'Akka ogeessaatti gaaffilee hunda irraan darbaa jirtu.',
+    ],
+    soloQuickFireSummary: (summary, playfulNote) =>
+      [
+        '⚡ Quick Fire Xumurameera!',
+        '',
+        `• Gaaffilee: ${summary.totalQuestions}`,
+        `• Kan deebifaman: ${summary.answeredCount}`,
+        `• Kan irra darbaman: ${summary.skippedCount}`,
+        `• Kan yeroon irra darbe: ${summary.timedOutCount}`,
+        '',
+        playfulNote,
+      ].join('\n'),
+    soloWouldYouRatherPrompt: (roundNumber, questionText) =>
+      [
+        `🤔 Kam Filatta? — Marsaa ${roundNumber}`,
+        '',
+        questionText,
+        '',
+        'Gadii filannoo tokko tuqaa ykn Irra Darbi tuqaa:',
+      ].join('\n'),
+    soloWouldYouRatherReactions: [
+      'Filannoo jabaa dha! Murtoo keessaniif ulfina.',
+      'Osoo hin shakkiniin filattan — kun amaloota keessan agarsiisa!',
+      'Filannoo bashannansiisaa fi ajaaʼibaa dha.',
+      'Dhugaa dubbachuuf filannoo gaarii dha!',
+    ],
+    soloWouldYouRatherChosen: (choiceLabel, reaction) =>
+      `✅ Kan filattan: ${choiceLabel}\n\n${reaction}`,
+    soloWouldYouRatherExhausted: (answeredCount) =>
+      `🎉 Gaaffilee Kam Filatta? marsaa kanaa hunda xumurtaniittu (marsaa kana keessatti filannoowwan ${answeredCount} kuufamaniiru)!`,
+    btnSoloPlayAgain: '🔄 Irra Deebiʼii Taphadhu',
+    btnSoloViewAnswers: '👀 Deebiiwwan Koo Ilaali',
+    btnSoloBackToMenu: '🎮 Menuu Tapha Kophaa',
+    btnSoloSkip: '⏭ Gaaffii Irra Darbi',
+    btnSoloNextQuestion: '➡️ Gaaffii Itti Aanu',
+    soloDailyQuestionPrompt: (dateKey, questionText) =>
+      [
+        `🌟 Gaaffii Guyyaa Harʼaa (${dateKey})`,
+        '',
+        questionText,
+        '',
+        'Deebii keessan guyyaa harʼaa barreessuuf gadii tuqaa:',
+      ].join('\n'),
+    soloDailyQuestionAlreadyAnswered: (dateKey, questionText, savedAnswer) =>
+      [
+        `🌟 Gaaffii Guyyaa (${dateKey}) — Duraan Deebifameera`,
+        '',
+        `Gaaffii: ${questionText}`,
+        `Deebii keessan kuufame: ${savedAnswer}`,
+        '',
+        'Gaaffii Guyyaa haaraaf boru deebiʼaa!',
+      ].join('\n'),
+    btnSoloAnswerDailyQuestion: '✍️ Gaaffii Harʼaa Deebisi',
+    soloDailyAnswerAskText: (questionText) =>
+      [
+        '🌟 Deebii Gaaffii Guyyaa harʼaa keessan barreessaa:',
+        '',
+        questionText,
+        '',
+        'Deebii keessan ergaa barreeffamaan ergaa (ykn /cancel tuqaa haqaa).',
+      ].join('\n'),
+    soloDailyAnswerSaved: (dateKey, textAnswer) =>
+      `🌟 Guyyaa ${dateKey} tiif kuufameera!\n\nDeebii keessan: ${textAnswer}`,
+    soloDailyAnswerMismatch:
+      'Gaaffiin Guyyaa sun yeroon isaa darbeera ykn gara guyyaa haaraatti jijjiirameera. Gaaffii Guyyaa harʼaa banaa jirra...',
+    soloTextAnswerRequired:
+      'Maaloo deebii barreeffamaa duwwaa hin taane ergaa (hanga qubee 500, / tiin kan hin jalqabne).',
+    soloHistoryHeader:
+      '📚 Seenaa Tapha Kophaa Keessanii\n\nDeebiiwwan kuufaman ilaaluuf ykn seenaa keessan keessaa haquuf marsaa tokko gadii filadhaa:',
+    soloHistoryEmpty:
+      '📚 Hanga ammaatti seenaa Tapha Kophaa kuufame hin qabdan. Jalqabuuf tapha gadii tokko tuqaa!',
+    btnSoloViewDailyHistory: '🌟 Kuusaa Gaaffii Guyyaa',
+    soloDailyHistoryHeader: '🌟 Deebiiwwan Gaaffii Guyyaa Keessan Kuufaman:',
+    soloDailyHistoryEmpty:
+      'Hanga ammaatti Gaaffii Guyyaa tokkoyyuu hin deebisne.',
+    soloSessionDetailHeader: (gameLabel, statusLabel, dateText) =>
+      `📚 ${gameLabel} (${statusLabel}) — ${dateText}`,
+    btnSoloDeleteSession: '🗑 Marsaa Kana Haqi',
+    soloSessionDeletedNotice:
+      'Marsaan kun seenaa keessan keessaa haqameera.',
+    soloSessionStatusCompleted: 'Xumurameera',
+    soloSessionStatusInProgress: 'Itti Fufaa Jira',
+    soloSessionStatusAbandoned: 'Addaan Citeera',
+    soloAnswerStatusAnswered: 'Deebifameera',
+    soloAnswerStatusSkipped: 'Irra Darbameera',
+    soloAnswerStatusTimedOut: 'Yeroon Darbeera',
   },
   [Language.AMHARIC]: {
     languageName: 'አማርኛ',
@@ -2182,6 +2497,128 @@ const translations: Record<Language, BotMessages> = {
         '',
         'ግብዣውን ከመላክዎ በፊት "አዲስ ጥያቄዎችን እንደገና አምንጭ" መጫን ወይም ከታች ግብዣውን መላክ ይችላሉ።',
       ].join('\n'),
+    btnPlaySoloGames: '🎮 የግል ጨዋታዎችን ይጫወቱ',
+    soloMenuTitle:
+      'PAIRLY — ምን መጫወት ይፈልጋሉ?\n\nበማንኛውም ጊዜ ብቻዎን አዝናኝ ጨዋታዎችን ይጫወቱ — አጋር አያስፈልግም፦',
+    btnSoloQuickFire: '⚡ ፈጣን ምላሽ (Quick Fire)',
+    btnSoloWouldYouRather: '🤔 የቱን ይመርጣሉ?',
+    btnSoloDailyQuestion: '🌟 የዕለቱ ጥያቄ',
+    btnSoloHistory: '📚 የጨዋታ ታሪኬ',
+    btnSoloPlayTogetherSoon: '👥 አብረው ይጫወቱ — በቅርቡ ይመጣል',
+    soloPlayTogetherComingSoon:
+      '👥 አብረው ይጫወቱ በቅርቡ ይመጣል! ለአሁን ፈጣን ምላሽ፣ የቱን ይመርጣሉ? እና የዕለቱ ጥያቄን በግል (Solo) ይጫወቱ።',
+    soloGameLabelQuickFire: 'ፈጣን ምላሽ (Quick Fire)',
+    soloGameLabelWouldYouRather: 'የቱን ይመርጣሉ?',
+    soloGameLabelDailyQuestion: 'የዕለቱ ጥያቄ',
+    soloNoQuestionsInLanguage: (gameLabel, languageLabel) =>
+      `ለጊዜው ለ${gameLabel} በ${languageLabel} የጸደቁ ንቁ ጥያቄዎች አልተገኙም። በ/language ቋንቋ መቀየር ወይም ሌላ ጨዋታ መሞከር ይችላሉ።`,
+    soloQuickFireResumedNotice:
+      'ያልተጠናቀቀውን የፈጣን ምላሽ ጨዋታዎን ካቆሙበት እየቀጠሉ ነው!',
+    soloQuickFireStartedNotice: (totalQuestions, timerSeconds) =>
+      `⚡ የግል ፈጣን ምላሽ ተጀምሯል! ${totalQuestions} ፈጣን ጥያቄዎች (በእያንዳንዱ ~${timerSeconds} ሰከንድ)። መልስዎን በጽሁፍ ይላኩ ወይም እለፍ የሚለውን ይጫኑ።`,
+    soloQuickFirePrompt: (index, total, questionText, remainingSeconds) =>
+      [
+        `⚡ ጥያቄ ${index}/${total} (${remainingSeconds} ሰከንድ ቀርቷል)`,
+        '',
+        questionText,
+        '',
+        'አጭር መልስ ይላኩ ወይም ጥያቄውን እለፍ ይጫኑ፦',
+      ].join('\n'),
+    soloQuickFireTimedOutNotice:
+      '⏰ የዚያ ጥያቄ ሰዓት አልቋል! ወደ ቀጣዩ ጥያቄ እያለፍን ነው።',
+    soloQuickFireSavedNotice: '⚡ ተመዝግቧል!',
+    soloQuickFireAlreadyProcessedNotice:
+      'ያ ጥያቄ ቀድሞ ተመልሷል፣ ተዘሏል ወይም ሰዓቱ አልፏል — የቅርብ ጊዜውን ሁኔታ እያሳየን ነው።',
+    soloQuickFirePlayfulNotes: [
+      'ያለምንም ማመንታት ፈጣን ምላሽ — ድንቅ ፍጥነት!',
+      'ፈጣን፣ ደፋር እና ቀጥተኛ ምላሽ!',
+      'ጥያቄዎቹን በከፍተኛ ፍጥነት እና ቅልጥፍና አጠናቀዋል።',
+    ],
+    soloQuickFireSummary: (summary, playfulNote) =>
+      [
+        '⚡ ፈጣን ምላሽ ተጠናቋል!',
+        '',
+        `• ጥያቄዎች፦ ${summary.totalQuestions}`,
+        `• የተመለሱ፦ ${summary.answeredCount}`,
+        `• የታለፉ፦ ${summary.skippedCount}`,
+        `• ሰዓት ያለፈባቸው፦ ${summary.timedOutCount}`,
+        '',
+        playfulNote,
+      ].join('\n'),
+    soloWouldYouRatherPrompt: (roundNumber, questionText) =>
+      [
+        `🤔 የቱን ይመርጣሉ? — ዙር ${roundNumber}`,
+        '',
+        questionText,
+        '',
+        'ከታች አንዱን ይምረጡ ወይም እለፍ ይጫኑ፦',
+      ].join('\n'),
+    soloWouldYouRatherReactions: [
+      'ደፋር ምርጫ! ውሳኔዎ ያስደንቃል።',
+      'ያለ አንዳች ማመንታት — ይህ ስብዕናዎን በደንብ ያሳያል!',
+      'አዝናኝ እና ያልተጠበቀ ምርጫ ነው።',
+      'በእውነት አሪፍ ምርጫ ነው!',
+    ],
+    soloWouldYouRatherChosen: (choiceLabel, reaction) =>
+      `✅ የመረጡት፦ ${choiceLabel}\n\n${reaction}`,
+    soloWouldYouRatherExhausted: (answeredCount) =>
+      `🎉 የዚህን ዙር "የቱን ይመርጣሉ?" ጥያቄዎች ጨርሰዋል (${answeredCount} ምርጫዎች በዚህ ዙር ተቀምጠዋል)!`,
+    btnSoloPlayAgain: '🔄 እንደገና ይጫወቱ',
+    btnSoloViewAnswers: '👀 መልሶቼን ይመልከቱ',
+    btnSoloBackToMenu: '🎮 የግል ጨዋታ ሜኑ',
+    btnSoloSkip: '⏭ ጥያቄውን እለፍ',
+    btnSoloNextQuestion: '➡️ ቀጣይ ጥያቄ',
+    soloDailyQuestionPrompt: (dateKey, questionText) =>
+      [
+        `🌟 የዛሬው የዕለቱ ጥያቄ (${dateKey})`,
+        '',
+        questionText,
+        '',
+        'የዛሬውን መልስዎን ለመጻፍ ከታች ይጫኑ፦',
+      ].join('\n'),
+    soloDailyQuestionAlreadyAnswered: (dateKey, questionText, savedAnswer) =>
+      [
+        `🌟 የዕለቱ ጥያቄ (${dateKey}) — ቀድሞ ተመልሷል`,
+        '',
+        `ጥያቄ፦ ${questionText}`,
+        `የተቀመጠው መልስዎ፦ ${savedAnswer}`,
+        '',
+        'አዲስ የዕለቱን ጥያቄ ለማግኘት ነገ ይመለሱ!',
+      ].join('\n'),
+    btnSoloAnswerDailyQuestion: '✍️ የዛሬውን ጥያቄ ይመልሱ',
+    soloDailyAnswerAskText: (questionText) =>
+      [
+        '🌟 ለዛሬው የዕለቱ ጥያቄ መልስዎን ይጻፉ፦',
+        '',
+        questionText,
+        '',
+        'መልስዎን በጽሁፍ ይላኩ (ወይም ለመሰረዝ /cancel ይላኩ)።',
+      ].join('\n'),
+    soloDailyAnswerSaved: (dateKey, textAnswer) =>
+      `🌟 ለ${dateKey} ተቀምጧል!\n\nመልስዎ፦ ${textAnswer}`,
+    soloDailyAnswerMismatch:
+      'ያ የዕለቱ ጥያቄ ጊዜው አልፏል ወይም ወደ አዲስ ቀን ተቀይሯል። የዛሬውን የዕለቱ ጥያቄ እየከፈትን ነው...',
+    soloTextAnswerRequired:
+      'እባክዎ ባዶ ያልሆነ የጽሁፍ መልስ ይላኩ (እስከ 500 ፊደላት፣ በ/ የማይጀምር)።',
+    soloHistoryHeader:
+      '📚 የግል ጨዋታ ታሪክዎ\n\nየተቀመጡ መልሶችን ለማየት ወይም ከታሪክዎ ለማጥፋት ከታች አንዱን ይምረጡ፦',
+    soloHistoryEmpty:
+      '📚 እስካሁን የተቀመጠ የግል ጨዋታ ታሪክ የለዎትም። ለመጀመር ከታች አንድ ጨዋታ ይምረጡ!',
+    btnSoloViewDailyHistory: '🌟 የዕለቱ ጥያቄ ማህደር',
+    soloDailyHistoryHeader: '🌟 የተቀመጡ የዕለቱ ጥያቄ መልሶችዎ፦',
+    soloDailyHistoryEmpty:
+      'እስካሁን ምንም የዕለቱ ጥያቄ አልመለሱም።',
+    soloSessionDetailHeader: (gameLabel, statusLabel, dateText) =>
+      `📚 ${gameLabel} (${statusLabel}) — ${dateText}`,
+    btnSoloDeleteSession: '🗑 ይህን ታሪክ አጥፋ',
+    soloSessionDeletedNotice:
+      'ጨዋታው ከታሪክዎ ተሰርዟል።',
+    soloSessionStatusCompleted: 'ተጠናቋል',
+    soloSessionStatusInProgress: 'በሂደት ላይ',
+    soloSessionStatusAbandoned: 'ተቋርጧል',
+    soloAnswerStatusAnswered: 'ተመልሷል',
+    soloAnswerStatusSkipped: 'ታልፏል',
+    soloAnswerStatusTimedOut: 'ሰዓት አልፏል',
   },
 };
 

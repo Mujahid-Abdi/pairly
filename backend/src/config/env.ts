@@ -42,6 +42,25 @@ export const envSchema = z
     OPENROUTER_API_KEY: optionalString,
     OPENROUTER_BASE_URL: optionalUrl,
     AI_CONFIG_ENCRYPTION_KEY: optionalString,
+    PAIRLY_TIMEZONE: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .trim()
+        .refine(
+          (tz) => {
+            try {
+              Intl.DateTimeFormat(undefined, { timeZone: tz });
+              return true;
+            } catch {
+              return false;
+            }
+          },
+          { message: 'Must be a valid IANA timezone identifier' },
+        )
+        .default('Africa/Addis_Ababa'),
+    ),
+    QUICK_FIRE_TIMER_SECONDS: z.coerce.number().int().min(5).max(120).default(15),
     ENABLE_CRON_JOBS: z
       .preprocess(
         (v) => (v === 'false' ? false : v === 'true' ? true : v),

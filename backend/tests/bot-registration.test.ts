@@ -534,6 +534,7 @@ describe('Telegram Bot Registration Flow', () => {
       'new_assessment',
       'invitations',
       'assessments',
+      'games',
       'profile',
       'language',
       'myplan',

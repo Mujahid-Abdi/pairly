@@ -47,6 +47,7 @@ vi.mock('@/lib/api', () => ({
 
 import AiGenerationPage from '@/app/dashboard/ai/page';
 import AssessmentsPage from '@/app/dashboard/assessments/page';
+import GameContentPage from '@/app/dashboard/games/page';
 import QuestionsPage from '@/app/dashboard/questions/page';
 import ScoringPage from '@/app/dashboard/scoring/page';
 import { DashboardShell } from '@/components/DashboardShell';
@@ -469,5 +470,112 @@ describe('Admin Dashboard Role Gating, Scoring Regression & AI Console', () => {
     expect(screen.getByRole('button', { name: 'Test' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Disable' })).toBeInTheDocument();
     expect(screen.getByText('Auto-Fallbacks')).toBeInTheDocument();
+  });
+
+  it('renders GameContentPage overview, library filters, AI generation, and moderation tabs for QUESTION_ADMIN', async () => {
+    authState.admin = {
+      id: 'qa-1',
+      supabaseAuthId: 'sb-qa-1',
+      email: 'qadmin@pairly.app',
+      displayName: 'Question Admin',
+      role: 'QUESTION_ADMIN',
+      permissions: ['admin:read', 'questions:manage'],
+      isActive: true,
+    };
+
+    apiRequestMock.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/games/overview') {
+        return {
+          overview: {
+            totalQuestions: 4,
+            approvedQuestions: 2,
+            draftQuestions: 1,
+            pendingReviewQuestions: 1,
+            rejectedQuestions: 0,
+            archivedQuestions: 0,
+            activeApprovedQuestions: 2,
+            byGameType: {
+              QUICK_FIRE: 2,
+              WOULD_YOU_RATHER: 1,
+              WHO_IS_MORE_LIKELY: 1,
+              DAILY_QUESTION: 0,
+              DAILY_CHALLENGE: 0,
+            },
+            byLanguage: {
+              ENGLISH: 4,
+              AFAN_OROMO: 3,
+              AMHARIC: 3,
+            },
+            byTone: {
+              FUNNY_PLAYFUL: 3,
+              THOUGHTFUL: 1,
+            },
+            funnyPlayfulPercent: 75,
+            thoughtfulPercent: 25,
+          },
+        };
+      }
+      if (path === '/api/v1/games/categories') {
+        return {
+          categories: [
+            {
+              id: 'cat-g-1',
+              code: 'FUNNY_RIDICULOUS',
+              nameEn: 'Funny & Ridiculous',
+              nameOm: 'Kofalchiisaa',
+              nameAm: 'አስቂኝ',
+              isActive: true,
+            },
+          ],
+        };
+      }
+      if (path.startsWith('/api/v1/games/questions')) {
+        return {
+          questions: [
+            {
+              id: 'gq-1',
+              gameType: 'QUICK_FIRE',
+              categoryId: 'cat-g-1',
+              categoryCode: 'FUNNY_RIDICULOUS',
+              categoryNameEn: 'Funny & Ridiculous',
+              answerType: 'OPEN_ENDED',
+              tone: 'FUNNY_PLAYFUL',
+              difficulty: 'EASY',
+              tags: ['fun'],
+              source: 'AI',
+              moderationStatus: 'PENDING_REVIEW',
+              isActive: true,
+              hasProhibitedTermMatch: false,
+              duplicateConflicts: null,
+              reviewNotes: null,
+              translations: [
+                {
+                  id: 'tr-1',
+                  language: 'ENGLISH',
+                  text: 'If animals could talk, which one would be the rudest?',
+                  promptHint: null,
+                  isActive: true,
+                },
+              ],
+              choices: [],
+              languageCompleteness: 'PARTIAL',
+              availableLanguages: ['ENGLISH'],
+              createdAt: '2026-12-06T00:00:00Z',
+            },
+          ],
+        };
+      }
+      return {};
+    });
+
+    render(<GameContentPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('75%')).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: 'Overview' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Question Library' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'AI Generation' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Moderation (1)' })).toBeInTheDocument();
   });
 });

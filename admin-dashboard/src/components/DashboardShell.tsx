@@ -5,6 +5,7 @@ import {
   CheckSquare,
   CreditCard,
   FileText,
+  Gamepad2,
   LogOut,
   Menu,
   Package,
@@ -46,6 +47,12 @@ const NAV_ITEMS: NavItem[] = [
     href: '/dashboard/questions',
     label: 'Questions',
     icon: FileText,
+    permission: 'questions:manage',
+  },
+  {
+    href: '/dashboard/games',
+    label: 'Game Content',
+    icon: Gamepad2,
     permission: 'questions:manage',
   },
   {
